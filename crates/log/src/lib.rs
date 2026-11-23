@@ -1,4 +1,9 @@
 //! The ordered change log: every change is stored once, in LSN order.
+//!
+//! [`LogWriter`] appends each [`ChangeBatch`](facet_core::ChangeBatch) as one record
+//! `[len u32][crc32c u32][lsn u64][payload]` (little-endian) and syncs it before returning its LSN.
+//! Records go into segment files of at most [`SEGMENT_BYTES`], named after their first LSN;
+//! [`read_segment`] decodes one segment and checks every record's [`crc32c`].
 
 mod codec;
 mod crc;
