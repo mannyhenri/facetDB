@@ -7,6 +7,29 @@
   8ee799a (LogError), 191716a (LogWriter, rotation, read_segment), ab5e359 (crate docs),
   15aac4e (simplify + lib.rs unit test).
 
+## Pre-merge verification (at fa00a81)
+
+- **Tests:** 176 passing / 0 failing. Rust: 106 (`cargo test --workspace`, summed by awk, including
+  facet-log's 20). Node: 70 (all 22 acceptance files run alone, plus `scripts/*.test.mjs`; summed by
+  script). Locked log-segments AC-1 to AC-4 pass 1/1 each; `./run_gates.sh 0` (AC-6): 20 PASS / 0 FAIL.
+- **Type check:** clean. `cargo check --workspace --all-targets` exit 0; `node --check` on the 5
+  log-segments `.mjs` files.
+- **Lint:** clean. `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`
+  and `RUSTDOCFLAGS="-D warnings" cargo doc -p facet-log` all exit 0.
+- **Coverage:** no percentage (no coverage tool; no project threshold). See the manual audit below:
+  every codec arm is reached except overflow branches that only exist on 32-bit targets or need
+  values over 4 GiB. The poisoned-writer and I/O-error paths need a failing disk.
+- **Scope:** the locked files appear only in 00b813a; facet-log depends on facet-core only; no
+  new external crates; `run_gates.sh` and the earlier features' code are untouched.
+- **Review findings (non-blocking):**
+  - P3 `crates/log/src/segment.rs:64`: a poisoned writer reports `LogError::Io(io::Error::other(..))`,
+    so callers cannot tell "writer unusable after an earlier failure" from a fresh I/O error. A
+    dedicated variant (e.g. `Poisoned`) would be clearer once Group commit or the Log API handles
+    errors.
+  - P3 `crates/log/src/segment.rs:126`: `read_segment` reads the whole segment into memory (up to
+    64 MiB, more for a single oversize record). That is fine for these tests and for recovery, but
+    `read_from` (Log API) will want a streaming reader.
+
 ## Results at 15aac4e (clean tree)
 
 | Check | Result |
