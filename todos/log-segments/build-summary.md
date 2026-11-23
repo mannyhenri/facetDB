@@ -26,7 +26,7 @@
     so callers cannot tell "writer unusable after an earlier failure" from a fresh I/O error. A
     dedicated variant (e.g. `Poisoned`) would be clearer once Group commit or the Log API handles
     errors.
-  - P3 `crates/log/src/segment.rs:126`: `read_segment` reads the whole segment into memory (up to
+  - P3 `crates/log/src/segment.rs:124`: `read_segment` reads the whole segment into memory (up to
     64 MiB, more for a single oversize record). That is fine for these tests and for recovery, but
     `read_from` (Log API) will want a streaming reader.
 
