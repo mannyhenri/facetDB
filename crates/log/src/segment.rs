@@ -80,16 +80,19 @@ impl LogWriter {
     /// not fit, then syncs it.
     fn write_synced(&mut self, lsn: Lsn, record: &[u8]) -> Result<(), LogError> {
         let len = record.len() as u64;
+        // A segment is never empty here (a failed first write poisons the writer), so a record
+        // that does not fit always starts a new segment, which then holds it alone if oversize.
         let fits = matches!(&self.current, Some((_, size)) if size + len <= self.segment_bytes);
-        let starts_empty = matches!(&self.current, Some((_, 0)));
-        if !fits && !starts_empty {
+        if !fits {
             // The previous segment's records were each synced when written; drop closes it.
             let path = self.dir.join(format!("{:020}.log", lsn.0));
             let file = OpenOptions::new()
                 .append(true)
                 .create_new(true)
                 .open(path)?;
-            // Make the new file's directory entry durable too.
+            // Syncing the file's data does not persist its directory entry; without this the
+            // whole segment could vanish in a crash. If the first write below then fails, an
+            // empty segment stays behind and the writer is poisoned; recovery handles that.
             File::open(&self.dir)?.sync_all()?;
             self.current = Some((file, 0));
         }
@@ -103,17 +106,15 @@ impl LogWriter {
 
 /// `[len][crc][lsn][payload]` for `batch` at `lsn`.
 fn encode_record(lsn: Lsn, batch: &ChangeBatch) -> Result<Vec<u8>, LogError> {
-    let payload = codec::encode(batch).map_err(LogError::TooLarge)?;
-    let len = u32::try_from(payload.len())
+    // Encode the payload straight after a header placeholder, then fill in len and crc.
+    let mut record = vec![0u8; 8];
+    record.extend_from_slice(&lsn.0.to_le_bytes());
+    codec::encode(batch, &mut record).map_err(LogError::TooLarge)?;
+    let len = u32::try_from(record.len() - HEADER_BYTES)
         .map_err(|_| LogError::TooLarge("the payload is longer than u32::MAX bytes"))?;
-    let lsn_bytes = lsn.0.to_le_bytes();
-    let mut checked = Vec::with_capacity(8 + payload.len());
-    checked.extend_from_slice(&lsn_bytes);
-    checked.extend_from_slice(&payload);
-    let mut record = Vec::with_capacity(HEADER_BYTES + payload.len());
-    record.extend_from_slice(&len.to_le_bytes());
-    record.extend_from_slice(&crc32c(&checked).to_le_bytes());
-    record.extend_from_slice(&checked);
+    let crc = crc32c(&record[8..]);
+    record[0..4].copy_from_slice(&len.to_le_bytes());
+    record[4..8].copy_from_slice(&crc.to_le_bytes());
     Ok(record)
 }
 
@@ -125,8 +126,8 @@ pub fn read_segment(path: &Path) -> Result<Vec<ChangeBatch>, LogError> {
     let mut at = 0usize;
     while at < bytes.len() {
         let offset = at as u64;
-        let truncated = LogError::TruncatedRecord { offset };
-        let header = bytes.get(at..at + HEADER_BYTES).ok_or(truncated)?;
+        let truncated = || LogError::TruncatedRecord { offset };
+        let header = bytes.get(at..at + HEADER_BYTES).ok_or_else(truncated)?;
         let len = u32::from_le_bytes(header[0..4].try_into().expect("4 bytes")) as usize;
         let crc = u32::from_le_bytes(header[4..8].try_into().expect("4 bytes"));
         let lsn = Lsn(u64::from_le_bytes(
@@ -135,7 +136,7 @@ pub fn read_segment(path: &Path) -> Result<Vec<ChangeBatch>, LogError> {
         let end = (at + HEADER_BYTES)
             .checked_add(len)
             .filter(|&end| end <= bytes.len())
-            .ok_or(LogError::TruncatedRecord { offset })?;
+            .ok_or_else(truncated)?;
         if crc32c(&bytes[at + 8..end]) != crc {
             return Err(LogError::ChecksumMismatch { offset, lsn });
         }

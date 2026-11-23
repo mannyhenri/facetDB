@@ -17,16 +17,16 @@ const NULL: u8 = 5;
 /// Why a payload could not be encoded or decoded.
 pub(crate) type Reason = &'static str;
 
-/// Encodes the changes of `batch`. Fails only if a count or length does not fit in a u32.
-pub(crate) fn encode(batch: &ChangeBatch) -> Result<Vec<u8>, Reason> {
-    let mut out = Vec::new();
-    put_rows(&mut out, &batch.inserts)?;
-    put_rows(&mut out, &batch.updates)?;
-    put_len(&mut out, batch.deletes.len())?;
+/// Appends the encoded changes of `batch` to `out`. Fails only if a count or length does not fit
+/// in a u32.
+pub(crate) fn encode(batch: &ChangeBatch, out: &mut Vec<u8>) -> Result<(), Reason> {
+    put_rows(out, &batch.inserts)?;
+    put_rows(out, &batch.updates)?;
+    put_len(out, batch.deletes.len())?;
     for v in &batch.deletes {
-        put_value(&mut out, v)?;
+        put_value(out, v)?;
     }
-    Ok(out)
+    Ok(())
 }
 
 /// Decodes a payload written by [`encode`] into a batch at `lsn`. The whole payload must be used.
@@ -53,8 +53,8 @@ fn put_len(out: &mut Vec<u8>, n: usize) -> Result<(), Reason> {
 fn put_rows(out: &mut Vec<u8>, rows: &[Row]) -> Result<(), Reason> {
     put_len(out, rows.len())?;
     for row in rows {
-        put_len(out, row.0.len())?;
-        for v in &row.0 {
+        put_len(out, row.values().len())?;
+        for v in row.values() {
             put_value(out, v)?;
         }
     }
@@ -69,7 +69,7 @@ fn put_value(out: &mut Vec<u8>, value: &Value) -> Result<(), Reason> {
         }
         Value::Float(x) => {
             out.push(FLOAT);
-            out.extend_from_slice(&x.to_bits().to_le_bytes());
+            out.extend_from_slice(&x.to_le_bytes());
         }
         Value::Str(s) => {
             out.push(STR);
@@ -85,7 +85,7 @@ fn put_value(out: &mut Vec<u8>, value: &Value) -> Result<(), Reason> {
             out.push(VECTOR);
             put_len(out, v.len())?;
             for x in v {
-                out.extend_from_slice(&x.to_bits().to_le_bytes());
+                out.extend_from_slice(&x.to_le_bytes());
             }
         }
         Value::Null => out.push(NULL),
@@ -138,7 +138,7 @@ impl<'a> Reader<'a> {
         let [tag] = self.array()?;
         Ok(match tag {
             INT => Value::Int(i64::from_le_bytes(self.array()?)),
-            FLOAT => Value::Float(f64::from_bits(u64::from_le_bytes(self.array()?))),
+            FLOAT => Value::Float(f64::from_le_bytes(self.array()?)),
             STR => {
                 let n = self.len()?;
                 let bytes = self.take(n)?;
@@ -154,7 +154,7 @@ impl<'a> Reader<'a> {
                 let raw = self.take(n)?;
                 Value::Vector(
                     raw.chunks_exact(4)
-                        .map(|c| f32::from_bits(u32::from_le_bytes(c.try_into().expect("4 bytes"))))
+                        .map(|c| f32::from_le_bytes(c.try_into().expect("4 bytes")))
                         .collect(),
                 )
             }
@@ -170,7 +170,8 @@ mod tests {
 
     #[test]
     fn empty_batch_is_three_zero_counts() {
-        let bytes = encode(&ChangeBatch::new(Lsn(5))).unwrap();
+        let mut bytes = Vec::new();
+        encode(&ChangeBatch::new(Lsn(5)), &mut bytes).unwrap();
         assert_eq!(bytes, [0u8; 12]);
         assert_eq!(decode(Lsn(5), &bytes).unwrap(), ChangeBatch::new(Lsn(5)));
     }
@@ -186,7 +187,8 @@ mod tests {
             Value::Vector(vec![2.0]),
             Value::Null,
         ];
-        let bytes = encode(&batch).unwrap();
+        let mut bytes = Vec::new();
+        encode(&batch, &mut bytes).unwrap();
         let back = decode(Lsn(1), &bytes).unwrap();
         assert_eq!(back, batch);
         // -0.0 == 0.0, so check the bits too.

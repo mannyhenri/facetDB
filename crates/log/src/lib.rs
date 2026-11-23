@@ -13,3 +13,13 @@ mod segment;
 pub use crc::crc32c;
 pub use error::LogError;
 pub use segment::{read_segment, LogWriter, SEGMENT_BYTES};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn segment_bytes_is_64_mib() {
+        assert_eq!(SEGMENT_BYTES, 64 * 1024 * 1024);
+    }
+}
