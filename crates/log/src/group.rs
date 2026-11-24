@@ -8,7 +8,7 @@
 
 use std::io;
 use std::mem;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle, Thread};
@@ -17,6 +17,7 @@ use facet_core::invariants::AckEvent;
 use facet_core::{ChangeBatch, Lsn};
 
 use crate::error::LogError;
+use crate::read::ReadFrom;
 use crate::segment::{encode_payload, seal_record, Segments, SyncMode, SEGMENT_BYTES};
 
 /// How a [`GroupCommitLog`] writes and syncs.
@@ -89,6 +90,7 @@ impl Shared {
 
 /// A log that many threads commit to at once. See the module docs.
 pub struct GroupCommitLog {
+    dir: PathBuf,
     shared: Arc<Shared>,
     log_thread: Option<JoinHandle<Result<(), LogError>>>,
 }
@@ -120,6 +122,7 @@ impl GroupCommitLog {
             .name("facet-log-commit".into())
             .spawn(move || run_log_thread(&thread_shared, segments))?;
         Ok(GroupCommitLog {
+            dir: dir.to_path_buf(),
             shared,
             log_thread: Some(log_thread),
         })
@@ -165,6 +168,15 @@ impl GroupCommitLog {
     /// after a failure.
     pub fn last_durable(&self) -> Lsn {
         Lsn(self.shared.durable.load(Ordering::Acquire))
+    }
+
+    /// Every record from `from` (`Lsn(0)` or `Lsn(1)` meaning the start) up to the
+    /// [`last_durable`](GroupCommitLog::last_durable) LSN as of this call, in LSN order across
+    /// segments. Records that become durable later are not included: continue with
+    /// `read_from(Lsn(that + 1))`. Reading does not block appends. After a failed write or sync the
+    /// records up to the last successful sync can still be read.
+    pub fn read_from(&self, from: Lsn) -> Result<ReadFrom, LogError> {
+        ReadFrom::new(&self.dir, from, self.last_durable())
     }
 
     /// Number of group syncs the log thread has made (one per [`AckEvent::Durable`]).

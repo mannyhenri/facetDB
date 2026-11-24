@@ -121,7 +121,7 @@ impl Segments {
         // Records written to the old segment since the last sync must be durable before it is
         // closed: a later sync only covers the new segment.
         self.sync()?;
-        let path = self.dir.join(format!("{:020}.log", lsn.0));
+        let path = segment_path(&self.dir, lsn);
         let file = OpenOptions::new()
             .append(true)
             .create_new(true)
@@ -221,9 +221,24 @@ pub(crate) fn seal_record(record: &mut [u8], lsn: Lsn) {
     record[4..8].copy_from_slice(&crc.to_le_bytes());
 }
 
+/// The path of the segment in `dir` whose first record has LSN `first`.
+pub(crate) fn segment_path(dir: &Path, first: Lsn) -> PathBuf {
+    dir.join(format!("{:020}.log", first.0))
+}
+
 /// Every batch in the segment at `path`, in order, with `lsn` taken from each record's header.
 /// Fails on the first record that is cut short, fails its checksum or does not decode.
 pub fn read_segment(path: &Path) -> Result<Vec<ChangeBatch>, LogError> {
+    read_records(path, None)
+}
+
+/// Like [`read_segment`], but stops after the first record whose LSN is at least `upto`, so
+/// bytes after it (a record still being written in the active segment) are never parsed.
+pub(crate) fn read_segment_until(path: &Path, upto: Lsn) -> Result<Vec<ChangeBatch>, LogError> {
+    read_records(path, Some(upto))
+}
+
+fn read_records(path: &Path, upto: Option<Lsn>) -> Result<Vec<ChangeBatch>, LogError> {
     let bytes = fs::read(path)?;
     let mut batches = Vec::new();
     let mut at = 0usize;
@@ -252,6 +267,9 @@ pub fn read_segment(path: &Path) -> Result<Vec<ChangeBatch>, LogError> {
         })?;
         batches.push(batch);
         at = end;
+        if upto.is_some_and(|upto| lsn >= upto) {
+            break;
+        }
     }
     Ok(batches)
 }

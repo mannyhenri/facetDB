@@ -4,16 +4,22 @@
 //! `[len u32][crc32c u32][lsn u64][payload]` (little-endian) and syncs it before returning its LSN.
 //! Records go into segment files of at most [`SEGMENT_BYTES`], named after their first LSN;
 //! [`read_segment`] decodes one segment and checks every record's [`crc32c`].
+//!
+//! [`GroupCommitLog`] is the log the engine uses: many threads [`append`](GroupCommitLog::append)
+//! at once and share syncs, [`last_durable`](GroupCommitLog::last_durable) is the highest LSN on
+//! disk, and [`read_from`](GroupCommitLog::read_from) reads the durable records back in LSN order.
 
 mod codec;
 mod crc;
 mod error;
 mod group;
+mod read;
 mod segment;
 
 pub use crc::crc32c;
 pub use error::LogError;
 pub use group::{CommitOptions, GroupCommitLog};
+pub use read::ReadFrom;
 pub use segment::{read_segment, LogWriter, SyncMode, SEGMENT_BYTES};
 
 #[cfg(test)]

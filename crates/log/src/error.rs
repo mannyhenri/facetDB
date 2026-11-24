@@ -25,6 +25,9 @@ pub enum LogError {
     DirectoryNotEmpty(PathBuf),
     /// A batch has a count or length that does not fit the record format's u32 fields.
     TooLarge(&'static str),
+    /// A durable record is not where the log should hold it (its segment is missing, or the
+    /// records skip it).
+    MissingRecord { lsn: Lsn },
 }
 
 impl fmt::Display for LogError {
@@ -52,6 +55,9 @@ impl fmt::Display for LogError {
                 write!(f, "{} already holds log segments", dir.display())
             }
             LogError::TooLarge(reason) => write!(f, "batch too large for a log record: {reason}"),
+            LogError::MissingRecord { lsn } => {
+                write!(f, "the durable record with LSN {} is missing", lsn.0)
+            }
         }
     }
 }
