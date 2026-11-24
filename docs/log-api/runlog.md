@@ -185,3 +185,45 @@ a quieter machine.
   - Within one batch, inserts are applied first, then updates, then deletes.
   - A row too short to have a primary key is an error (`ReplayError::RowWithoutKey { lsn }`).
 - Failing tests first: `crates/check/tests/replay.rs`.
+- Red: `cargo test -p facet-check --test replay` → `error[E0432]: unresolved imports
+  facet_check::replay, facet_check::ReplayError`.
+- Change:
+  - new private module `crates/check/src/replay.rs`, re-exported from `lib.rs` (whose
+    `crate_builds` test stays);
+  - `replay` iterates `log.read_from(Lsn(1))` into a `BTreeMap<Key, Row>`, where `Key(Value)` is
+    ordered by `facet_core::cmp_values`;
+  - inserts, then updates, are applied with `insert` (last write wins), deletes with `remove`
+    (a missing key is a no-op); `into_values()` gives the rows in key order;
+  - `ReplayError::{Log, RowWithoutKey}`.
+  - No file access in crates/check/src: `grep -nE "std::fs|read_segment|File::open|fs::(read|File|
+    read_dir|OpenOptions)" -r crates/check/src` returns nothing.
+- Green: `cargo test -p facet-check` → lib 1 (crate_builds) + replay 6 passed. The replay tests
+  cover:
+  - later batches winning;
+  - an update of a missing key setting it;
+  - a delete of a missing key;
+  - the in-batch order (insert < update < delete);
+  - sorting by a key in column 1, not column 0;
+  - Str and Bytes keys ordered by cmp_values;
+  - 200 inserts and 100 deletes across many segments;
+  - a short row → RowWithoutKey at LSN 2;
+  - a missing segment → `ReplayError::Log(MissingRecord { lsn: 2 })`.
+
+### T4 verdict — DONE (4425c0a)
+
+TESTS at 640f0a4 (clean tree):
+- fmt and clippy `-D warnings`: exit 0; `cargo tree --workspace -e normal,dev`: no forbidden crates.
+- `cargo test --workspace`: 141 passed, 0 failed (135 + 6).
+- Locked acceptance/log-api AC-1, AC-2 and **AC-3 (2/2) pass**: every log-api acceptance test is
+  green.
+- acceptance/group-commit AC-1 and AC-2 pass; acceptance/log-segments AC-1..AC-4 pass.
+- `./run_gates.sh 0`: 20 PASS / 0 FAIL.
+
+Regression check (MEASURE at 640f0a4). Load average 33.0 → 27.6, 5-minute average ~60 from
+unrelated work:
+
+    changes_per_sec=275987 commits=1380316 syncs=21620 writers=64 seconds=5.001 sync=fsync
+    changes_per_sec=285837 commits=1429533 syncs=22385 writers=64 seconds=5.001 sync=fsync
+    changes_per_sec=298561 commits=1493265 syncs=23384 writers=64 seconds=5.002 sync=fsync
+
+Median **285,837** changes/s, ≥ 200,000. T4 does not touch facet-log. T5 is the final guard.
