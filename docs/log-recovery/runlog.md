@@ -237,3 +237,51 @@ about 5 s. It is replayable by seed, and it catches a recovery that loses the ne
 
 No regression, so no optimisation and no experiments. Recovery only changes `open` (once per
 open); the append and log-thread paths are unchanged.
+
+## Audit — coverage and evidence (2026-11-24, at d7ed0da)
+
+Environment: as in the metric contract (Intel Xeon W-3265M, 48 logical CPUs, 96 GiB, macOS 26.7,
+rustc 1.94.0).
+
+Coverage:
+- T1–T4 are DONE in `docs/progress/log-recovery.md`, with nothing skipped, blocked or outstanding.
+- Each has one scoped task commit: `[T1]` 40b6ce0, `[T2]` 53f9c14, `[T3]` a2d7db7, `[T4]` d7ed0da.
+- The code is in bb2b323 (T1) and 6276697 (T2); T3 (evidence) and T4 (measurement) changed no code.
+- The locked acceptance/log-recovery files are unchanged since e22d7ec.
+
+Correctness, TESTS at d7ed0da (clean tree; product code identical to 6276697, `git diff --quiet
+6276697 HEAD -- crates Cargo.toml Cargo.lock` → 0):
+- `cargo test --workspace`: 156 passed, 0 failed.
+- Locked log-recovery AC-1..AC-5 pass (1/1 each; AC-5 is the 50-run crash test).
+- AC-6 set: log-segments AC-1..AC-4, group-commit AC-1/AC-2, log-api AC-1..AC-3 (2/2) pass.
+- `./run_gates.sh 0`: 20 PASS / 0 FAIL.
+
+Metrics:
+- T4 is the metric-bearing task (regression guards). The baseline is the log-api final at 30b24f4
+  (median 314,273, same MEASURE and machine). The final at a2d7db7 is median 308,493, raw lines in
+  '### T4'.
+- Crash-test wall time: 3 harness runs, 8271 / 7404 / 7759 ms; ~5 s without the compile ('### T3').
+- No experiments were run, so there are no keep/revert decisions.
+
+Final tree reproduces the result: re-measured at d7ed0da.
+
+- Batch 1, load average 8.5 → 9.3, with other work running (a Go `ac1.test` at ~119% CPU, a
+  `beam` relay at ~118%, comfy-mac Python at 100%, the Logitech agent at ~98%, and `tsc`):
+
+      changes_per_sec=237394 commits=1187770 syncs=18610 writers=64 seconds=5.003 sync=fsync
+      changes_per_sec=239698 commits=1198873 syncs=18781 writers=64 seconds=5.002 sync=fsync
+      changes_per_sec=242410 commits=1212395 syncs=18995 writers=64 seconds=5.001 sync=fsync
+
+  Median 239,698: still ≥ 200,000, but depressed by contention from those processes. Code is
+  identical to the T4 measurement.
+
+- Batch 2, immediately after, load average 9.2 → 9.1:
+
+      changes_per_sec=289285 commits=1446862 syncs=22647 writers=64 seconds=5.002 sync=fsync
+      changes_per_sec=307137 commits=1536094 syncs=24042 writers=64 seconds=5.001 sync=fsync
+      changes_per_sec=325820 commits=1629556 syncs=25505 writers=64 seconds=5.001 sync=fsync
+
+  Median **307,137**: confirms T4's 308,493 on the retained tree.
+
+Risk carried forward (unchanged from group-commit): the throughput figure is sensitive to
+concurrent CPU load on this machine. Both batches pass the 200,000 target.
