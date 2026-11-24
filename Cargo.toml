@@ -23,4 +23,5 @@ facet-layouts = { path = "crates/layouts" }
 facet-planner = { path = "crates/planner" }
 facet-engine = { path = "crates/engine" }
 criterion = "0.5"
+libc = "0.2"
 proptest = "1"

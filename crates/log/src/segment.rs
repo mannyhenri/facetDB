@@ -7,6 +7,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
+use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
 use facet_core::{ChangeBatch, Lsn};
@@ -21,16 +22,110 @@ pub const SEGMENT_BYTES: u64 = 67_108_864;
 /// Bytes before the payload: len, crc, lsn.
 const HEADER_BYTES: usize = 16;
 
+/// How a sync reaches the disk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SyncMode {
+    /// `File::sync_data`: F_FULLFSYNC on macOS (Rust std), so the drive flushes its cache too.
+    /// Survives power loss. The default.
+    #[default]
+    Full,
+    /// Plain `fsync(2)`. On macOS it does not flush the drive's cache: survives a process or OS
+    /// crash but not a power cut. Any throughput figure measured with it must say so.
+    Fsync,
+}
+
+/// Syncs `file` (a segment or a directory) to disk in `mode`.
+pub(crate) fn sync_file(file: &File, mode: SyncMode) -> io::Result<()> {
+    match mode {
+        SyncMode::Full => file.sync_data(),
+        SyncMode::Fsync => {
+            // SAFETY: `file` owns an open descriptor for the whole call; fsync only reads it.
+            if unsafe { libc::fsync(file.as_raw_fd()) } == 0 {
+                Ok(())
+            } else {
+                Err(io::Error::last_os_error())
+            }
+        }
+    }
+}
+
+/// A log directory's segment files: creation, rotation and syncing, shared by [`LogWriter`] and
+/// the group commit thread. Nothing here assigns LSNs or decides when a record is acknowledged.
+#[derive(Debug)]
+pub(crate) struct Segments {
+    dir: PathBuf,
+    segment_bytes: u64,
+    sync: SyncMode,
+    /// The segment being appended to, and its length; `None` before the first record.
+    current: Option<(File, u64)>,
+}
+
+impl Segments {
+    /// Opens `dir` (created if missing) for a new log; refuses a directory with `.log` files.
+    pub(crate) fn create(
+        dir: &Path,
+        segment_bytes: u64,
+        sync: SyncMode,
+    ) -> Result<Segments, LogError> {
+        fs::create_dir_all(dir)?;
+        for entry in fs::read_dir(dir)? {
+            if entry?.path().extension().is_some_and(|ext| ext == "log") {
+                return Err(LogError::DirectoryNotEmpty(dir.to_path_buf()));
+            }
+        }
+        Ok(Segments {
+            dir: dir.to_path_buf(),
+            segment_bytes,
+            sync,
+            current: None,
+        })
+    }
+
+    /// Writes `record` (whose LSN is `lsn`) to the current segment, or to a new one named after
+    /// `lsn` if it would not fit. The record is written but not synced; see [`Segments::sync`].
+    pub(crate) fn write(&mut self, lsn: Lsn, record: &[u8]) -> Result<(), LogError> {
+        let len = record.len() as u64;
+        // A segment is never empty here (a failed first write poisons the caller), so a record
+        // that does not fit always starts a new segment, which then holds it alone if oversize.
+        let fits = matches!(&self.current, Some((_, size)) if size + len <= self.segment_bytes);
+        if !fits {
+            // Records written to the old segment since the last sync must be durable before it
+            // is closed: a later sync only covers the new segment.
+            self.sync()?;
+            let path = self.dir.join(format!("{:020}.log", lsn.0));
+            let file = OpenOptions::new()
+                .append(true)
+                .create_new(true)
+                .open(path)?;
+            // Syncing the file's data does not persist its directory entry; without this the
+            // whole segment could vanish in a crash. If the first write below then fails, an
+            // empty segment stays behind and the caller is poisoned; recovery handles that.
+            sync_file(&File::open(&self.dir)?, self.sync)?;
+            self.current = Some((file, 0));
+        }
+        let (file, size) = self.current.as_mut().expect("a segment is open");
+        file.write_all(record)?;
+        *size += len;
+        Ok(())
+    }
+
+    /// Syncs the current segment, making every record written to it durable.
+    pub(crate) fn sync(&mut self) -> Result<(), LogError> {
+        if let Some((file, _)) = &self.current {
+            sync_file(file, self.sync)?;
+        }
+        Ok(())
+    }
+}
+
 /// Appends batches to a new log directory, one fsynced record per batch.
 ///
 /// A commit may be acknowledged once [`LogWriter::append`] returns its LSN: the record has been
-/// written and `sync_data` has returned. Opening an existing log is the recovery feature's job.
+/// written and synced with [`SyncMode::Full`]. Opening an existing log is the recovery feature's
+/// job.
 #[derive(Debug)]
 pub struct LogWriter {
-    dir: PathBuf,
-    segment_bytes: u64,
-    /// The segment being appended to, and its length; `None` before the first record.
-    current: Option<(File, u64)>,
+    segments: Segments,
     next_lsn: Lsn,
     /// Set after a failed write or sync: the segment's tail is then unknown, so no later record
     /// may be written (and acknowledged) after it.
@@ -42,16 +137,8 @@ impl LogWriter {
     /// (except a single record larger than that). Refuses a directory that already holds `.log`
     /// files. No file is written until the first append.
     pub fn create(dir: &Path, segment_bytes: u64) -> Result<LogWriter, LogError> {
-        fs::create_dir_all(dir)?;
-        for entry in fs::read_dir(dir)? {
-            if entry?.path().extension().is_some_and(|ext| ext == "log") {
-                return Err(LogError::DirectoryNotEmpty(dir.to_path_buf()));
-            }
-        }
         Ok(LogWriter {
-            dir: dir.to_path_buf(),
-            segment_bytes,
-            current: None,
+            segments: Segments::create(dir, segment_bytes, SyncMode::Full)?,
             next_lsn: Lsn(1),
             failed: false,
         })
@@ -66,8 +153,12 @@ impl LogWriter {
             )));
         }
         let lsn = self.next_lsn;
-        let record = encode_record(lsn, batch)?;
-        let result = self.write_synced(lsn, &record);
+        let mut record = encode_payload(batch)?;
+        seal_record(&mut record, lsn);
+        let result = self
+            .segments
+            .write(lsn, &record)
+            .and_then(|()| self.segments.sync());
         if result.is_err() {
             self.failed = true;
         }
@@ -75,47 +166,24 @@ impl LogWriter {
         self.next_lsn = lsn.next();
         Ok(lsn)
     }
-
-    /// Writes `record` to the current segment, or to a new one named after `lsn` if it would
-    /// not fit, then syncs it.
-    fn write_synced(&mut self, lsn: Lsn, record: &[u8]) -> Result<(), LogError> {
-        let len = record.len() as u64;
-        // A segment is never empty here (a failed first write poisons the writer), so a record
-        // that does not fit always starts a new segment, which then holds it alone if oversize.
-        let fits = matches!(&self.current, Some((_, size)) if size + len <= self.segment_bytes);
-        if !fits {
-            // The previous segment's records were each synced when written; drop closes it.
-            let path = self.dir.join(format!("{:020}.log", lsn.0));
-            let file = OpenOptions::new()
-                .append(true)
-                .create_new(true)
-                .open(path)?;
-            // Syncing the file's data does not persist its directory entry; without this the
-            // whole segment could vanish in a crash. If the first write below then fails, an
-            // empty segment stays behind and the writer is poisoned; recovery handles that.
-            File::open(&self.dir)?.sync_all()?;
-            self.current = Some((file, 0));
-        }
-        let (file, size) = self.current.as_mut().expect("a segment is open");
-        file.write_all(record)?;
-        file.sync_data()?;
-        *size += len;
-        Ok(())
-    }
 }
 
-/// `[len][crc][lsn][payload]` for `batch` at `lsn`.
-fn encode_record(lsn: Lsn, batch: &ChangeBatch) -> Result<Vec<u8>, LogError> {
-    // Encode the payload straight after a header placeholder, then fill in len and crc.
-    let mut record = vec![0u8; 8];
-    record.extend_from_slice(&lsn.0.to_le_bytes());
+/// A record for `batch` with its payload and `len` filled in, LSN and CRC still zero: the CPU-heavy
+/// part, done before an LSN is assigned. [`seal_record`] completes it.
+pub(crate) fn encode_payload(batch: &ChangeBatch) -> Result<Vec<u8>, LogError> {
+    let mut record = vec![0u8; HEADER_BYTES];
     codec::encode(batch, &mut record).map_err(LogError::TooLarge)?;
     let len = u32::try_from(record.len() - HEADER_BYTES)
         .map_err(|_| LogError::TooLarge("the payload is longer than u32::MAX bytes"))?;
-    let crc = crc32c(&record[8..]);
     record[0..4].copy_from_slice(&len.to_le_bytes());
-    record[4..8].copy_from_slice(&crc.to_le_bytes());
     Ok(record)
+}
+
+/// Writes `lsn` into a record from [`encode_payload`] and its CRC32C over the LSN and payload.
+pub(crate) fn seal_record(record: &mut [u8], lsn: Lsn) {
+    record[8..16].copy_from_slice(&lsn.0.to_le_bytes());
+    let crc = crc32c(&record[8..]);
+    record[4..8].copy_from_slice(&crc.to_le_bytes());
 }
 
 /// Every batch in the segment at `path`, in order, with `lsn` taken from each record's header.

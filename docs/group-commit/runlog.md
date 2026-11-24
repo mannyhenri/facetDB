@@ -25,3 +25,15 @@ the machine load, the three last lines, the median, and commits per sync.
   not the disk.
 
 ## Entries
+
+### T1 start — correct slice (development)
+
+- Starting commit: 5a4a454 (`feature/group-commit`).
+- Acceptance:
+  - Locked AC-1 (`ac-1-grouped-acks`) and AC-2 (`ac-2-segments-in-order`) pass.
+  - `./run_gates.sh 0` is green.
+  - `acceptance/log-segments/*` still pass.
+  - Unit tests cover: the ack invariant (written first), a single writer, rotation under
+    concurrency, close/Drop draining, an injected write failure poisoning the log, the default
+    options, and the open() directory rules.
+- No TASK_TARGET; throughput is measured only as a regression baseline (T3 owns the target).

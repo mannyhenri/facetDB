@@ -8,11 +8,13 @@
 mod codec;
 mod crc;
 mod error;
+mod group;
 mod segment;
 
 pub use crc::crc32c;
 pub use error::LogError;
-pub use segment::{read_segment, LogWriter, SEGMENT_BYTES};
+pub use group::{CommitOptions, GroupCommitLog};
+pub use segment::{read_segment, LogWriter, SyncMode, SEGMENT_BYTES};
 
 #[cfg(test)]
 mod tests {
