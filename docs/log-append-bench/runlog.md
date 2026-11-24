@@ -78,3 +78,61 @@ none kept or rejected; no crates/log source change. The three-run median is T2.
   docs/log-append-bench/results.md with the command and the median.
 - Kind: measurement (OVERALL_TARGET: median at 64 writers >= 200,000 appends/s). No optimisation
   unless the target is missed on a quiet machine, and then stop for discussion.
+
+### T2 — runs (raw)
+
+```
+HEAD 5030c04 dirty=[]
+machine: MacPro7,1 | Intel(R) Xeon(R) W-3265M CPU @ 2.70GHz | 48 logical CPUs | 96 GiB | macOS 26.7 | rustc 1.94.0 (4a4ef493e 2026-03-02)
+run 1 start 2026-11-24T23:14:03Z load { 4.85 7.45 6.40 }
+run 1 exit 0 load { 4.65 7.23 6.34 }
+  writers=1 appends_per_sec=19628 elements=256 mean_ms=13.043 ci95_ms=[12.455, 14.002] sync=fsync
+  writers=8 appends_per_sec=106505 elements=2048 mean_ms=19.229 ci95_ms=[18.582, 20.012] sync=fsync
+  writers=64 appends_per_sec=301010 elements=16384 mean_ms=54.430 ci95_ms=[53.455, 55.426] sync=fsync
+  | log_append/writers/1    time:   [12.348 ms 12.722 ms 13.702 ms]
+  |                         thrpt:  [18.684 Kelem/s 20.122 Kelem/s 20.733 Kelem/s]
+  | log_append/writers/8    time:   [18.446 ms 19.090 ms 19.683 ms]
+  |                         thrpt:  [104.05 Kelem/s 107.28 Kelem/s 111.02 Kelem/s]
+  | log_append/writers/64   time:   [52.732 ms 53.198 ms 54.235 ms]
+  |                         thrpt:  [302.09 Kelem/s 307.98 Kelem/s 310.70 Kelem/s]
+run 2 start 2026-11-24T23:14:21Z load { 4.65 7.23 6.34 }
+run 2 exit 0 load { 4.35 7.04 6.29 }
+  writers=1 appends_per_sec=19342 elements=256 mean_ms=13.236 ci95_ms=[12.666, 13.781] sync=fsync
+  writers=8 appends_per_sec=106973 elements=2048 mean_ms=19.145 ci95_ms=[18.602, 19.745] sync=fsync
+  writers=64 appends_per_sec=290239 elements=16384 mean_ms=56.450 ci95_ms=[53.039, 62.034] sync=fsync
+  | log_append/writers/1    time:   [12.264 ms 12.691 ms 13.310 ms]
+  |                         thrpt:  [19.234 Kelem/s 20.172 Kelem/s 20.873 Kelem/s]
+  |                         thrpt:  [-7.8746% -1.4582% +7.3925%]
+  | log_append/writers/8    time:   [18.396 ms 18.883 ms 19.685 ms]
+  |                         thrpt:  [104.04 Kelem/s 108.46 Kelem/s 111.33 Kelem/s]
+  |                         thrpt:  [-4.2832% +0.4388% +5.4806%]
+  | log_append/writers/64   time:   [54.013 ms 59.079 ms 67.957 ms]
+  |                         thrpt:  [241.09 Kelem/s 277.32 Kelem/s 303.34 Kelem/s]
+  |                         thrpt:  [-12.923% -3.5783% +3.1059%]
+run 3 start 2026-11-24T23:14:37Z load { 4.35 7.04 6.29 }
+run 3 exit 0 load { 4.83 7.01 6.29 }
+  writers=1 appends_per_sec=19107 elements=256 mean_ms=13.398 ci95_ms=[12.768, 14.093] sync=fsync
+  writers=8 appends_per_sec=106083 elements=2048 mean_ms=19.306 ci95_ms=[18.552, 20.180] sync=fsync
+  writers=64 appends_per_sec=302113 elements=16384 mean_ms=54.231 ci95_ms=[53.304, 55.268] sync=fsync
+  | log_append/writers/1    time:   [12.621 ms 13.521 ms 14.547 ms]
+  |                         thrpt:  [17.598 Kelem/s 18.933 Kelem/s 20.284 Kelem/s]
+  |                         thrpt:  [-7.6047% -1.2125% +5.6615%]
+  | log_append/writers/8    time:   [18.484 ms 19.496 ms 20.779 ms]
+  |                         thrpt:  [98.559 Kelem/s 105.05 Kelem/s 110.80 Kelem/s]
+  |                         thrpt:  [-6.1173% -0.8321% +4.0704%]
+  | log_append/writers/64   time:   [52.734 ms 53.858 ms 55.572 ms]
+  |                         thrpt:  [294.83 Kelem/s 304.21 Kelem/s 310.69 Kelem/s]
+  |                         thrpt:  [-2.6663% +4.0913% +14.822%]
+HEAD 5030c04 dirty=[]
+DONE
+```
+
+Median appends/s (mean-based, as the locked tests compute): 1 writer 19,342; 8 writers 106,505;
+64 writers 301,010 (runs 301,010 / 290,239 / 302,113). Target >= 200,000 met by the median and by
+every run. Load 4.35-4.85 throughout. Written up in docs/log-append-bench/results.md.
+
+### T2 — verdict
+
+DONE. Baseline (T1, eb0b5ce, single runs): 64 writers 299,541 / 297,247. Final (three-run
+median at 5030c04): 301,010 appends/s, sync=fsync. OVERALL_TARGET met. No experiments; no code
+changed.
