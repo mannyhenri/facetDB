@@ -1,0 +1,15 @@
+# Log append throughput benchmark: progress
+
+Work: the "Log append throughput benchmark" feature (slug `log-append-bench`), stage 2 task list
+from the launch context (T1 to T3). Run log: `docs/log-append-bench/runlog.md`. Branch:
+feature/log-append-bench, created from feature/log-recovery.
+
+| ID | Title | Status | Commit | Notes |
+|---|---|---|---|---|
+| T1 | Criterion benchmark crates/log/benches/append_throughput.rs (log_append/writers/{1,8,64}) | TODO | | iter_custom timing only the appends; Throughput::Elements; SyncMode::Fsync; one orders row per append; criterion dev-dependency and [[bench]]; small sample_size/measurement_time; locked AC-1/AC-2 pass |
+| T2 | Measure: three bench invocations, docs/log-append-bench/results.md | TODO | | Committed tree; load average, commit, sync mode, appends/s per writer count, median; stop for discussion if 64 writers < 200,000/s on a quiet machine |
+| T3 | Phase 1 gate: run_gates.sh phase 1, scripts/run-gates.test.mjs, README; record_gate.sh 1 | TODO | | Depends on T1 (log-append-bench acceptance dir must pass); --decision for plain-fsync measurement; ./run_gates.sh 0 still passes |
+
+## Log
+
+- 2026-11-24: loaded from the launch context; three tasks. Branch feature/log-append-bench @ ae809be (locked acceptance/log-append-bench files committed unchanged).
