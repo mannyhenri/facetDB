@@ -160,3 +160,47 @@ TESTS at b8a1e72 (clean tree):
 
 Measurement: deferred to T4. The commit path is unchanged; open now starts `next_lsn`/`durable`
 from the recovered LSN instead of 1/0.
+
+### T3 — crash test (development: delivered by T2; evidence here)
+
+- Starting commit: 53f9c14. No TASK_TARGET (wall-time target ≤ 2 minutes).
+- The crash test is the locked `acceptance/log-recovery/ac-5-crash.rs`, as the scope allows ("the
+  child as a facet-log example or a re-executed test binary"):
+  - The test binary re-executes itself as the child (`crash_child_process`). The child opens
+    (recovering) the log in Fsync with 64 KiB segments and appends from 8 threads, printing
+    `acked <lsn> <id>`.
+  - The parent SIGKILLs it after K acknowledgements: K from a seeded xorshift; K = 0 on runs 10,
+    20, …, 50, which can land during the child's own recovery.
+  - After each kill the parent checks acked ≤ last_durable, read_from(1) gapless,
+    acknowledged contents, its own previous append, append = last + 1, close Ok, and that ≥ 45/50
+    runs saw an ack.
+  - It was red before any work (e22d7ec: run 1's reopen failed with "already holds log segments").
+  - It went green with T2's recovering open, so T3 adds no product code; no new external crates.
+- Commands. The throwaway crate is identical to lr-harness.mjs (Cargo.toml with facet-core and
+  facet-log path dependencies, the locked .rs copied to tests/ac_5_crash.rs), built once with
+  `cargo test --release --test ac_5_crash --no-run`; then the binary is run directly with
+  `--test-threads=1 --nocapture`, so the seed line is visible:
+
+      crash test seed: 1795533833503168001 ... test result: ok. 2 passed; 0 failed ... finished in 4.81s   (wall 5.14 s)
+      crash test seed: 1795533838408621001 ... test result: ok. 2 passed; 0 failed ... finished in 4.50s   (wall 4.56 s)
+
+  Replay: `FACET_CRASH_SEED=1795533833503168001 <bin> --test-threads=1 --nocapture` →
+  `crash test seed: 1795533833503168001 ... test result: ok. 2 passed ... finished in 4.75s`.
+  Through the harness at T2 (b8a1e72), `node --test acceptance/log-recovery/ac-5-crash.test.mjs`
+  passed 1/1 with `duration_ms` 7443, compile included.
+- Wall time: about 4.5–5.1 s for 50 runs (≤ 2 minutes: met). T4 records 3 harness runs.
+- Mutation check: recovery treating the newest segment's last record as torn (made in
+  `recover.rs`, then reverted with `git checkout`) →
+  `seed 1795533860682710001, run 10: last_durable 12232 lost the parent's LSN 12233`, FAILED.
+  Restored → `2 passed`.
+- Observation on test strength (the locked file cannot change; noted for the reviewer):
+  - That mutation slipped past runs 1–9. After a SIGKILL the last record on disk was usually not
+    yet acknowledged, or was the parent's own append, which the child then rewrote at the same
+    LSN. The parent checks only its own record's LSN, not its contents.
+  - The K = 0 runs (10, 20, …, 50) catch that loss deterministically, because the child is
+    killed before it can append. So the test still fails on such a bug, at run 10.
+
+### T3 verdict — DONE (evidence only; product code from 6276697)
+
+The 50-run crash test passes (3 runs above: 2 direct and 1 replay, plus the harness run at T2) in
+about 5 s. It is replayable by seed, and it catches a recovery that loses the newest record.
