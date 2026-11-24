@@ -6,7 +6,7 @@ context (T1). No code changes: the person chose to close this feature as deliver
 
 | ID | Title | Status | Commit | Notes |
 |---|---|---|---|---|
-| T1 | Confirm the locked crash test (acceptance/log-recovery/ac-5-crash.test.mjs) | DONE | see log | Run ×3 on a clean tree with NODE_TEST_CONTEXT unset; map ac-5-crash.rs to the planning document's wording with checked citations; note the LSN-only check of the parent's own write; cargo test --workspace and every other acceptance file stay green; hand-off todos/crash-test/build-summary.md |
+| T1 | Confirm the locked crash test (acceptance/log-recovery/ac-5-crash.test.mjs) | DONE | 2d9d2f1 | Run ×3 on a clean tree with NODE_TEST_CONTEXT unset; map ac-5-crash.rs to the planning document's wording with checked citations; note the LSN-only check of the parent's own write; cargo test --workspace and every other acceptance file stay green; hand-off todos/crash-test/build-summary.md |
 
 ## Log
 
