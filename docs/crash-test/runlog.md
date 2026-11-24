@@ -46,3 +46,17 @@ none kept or rejected. Coverage mapping with checked citations: todos/crash-test
 DONE: OVERALL_TARGET 3 of 3 met; AC-1 command exits 0; workspace 156/0; 33/33 acceptance files
 green; acceptance/ and crates/ unchanged. Known limit recorded, not fixed: the parent's own write
 is checked by LSN only (ac-5-crash.rs:170).
+
+## Coverage and evidence audit (2026-11-24, HEAD 833cde4, clean tree)
+
+- Tasks: T1 DONE (docs/progress/crash-test.md), 1 of 1; none skipped, blocked or outstanding.
+- Commits: one scoped task commit, 2d9d2f1 `[T1] Confirm the locked crash test — develop and
+  optimize` (run log, progress doc, build summary only); WIP commits 13455ac, 15b6b0d, 833cde4 touch
+  only docs. `git diff 13455ac -- acceptance crates` is empty.
+- TESTS re-run on the final tree (load 5.97): `node --test acceptance/log-recovery/ac-5-crash.test.mjs`
+  exit 0, pass 1 fail 0, 8,562 ms; `cargo test --workspace` exit 0, 156 passed 0 failed (awk sum).
+- Metric: 3 of 3 invocations at 15b6b0d, plus this fourth at 833cde4, which differs from 15b6b0d
+  only in docs/ and todos/: 4 of 4. Raw samples, load and HEAD are in the T1 entries above. No
+  experiments, so no keep/revert decisions or abandoned worktrees.
+- Evidence gap (accepted): the seeds of the passing runs are not recorded; the harness prints the
+  Rust test's stderr only on failure.
