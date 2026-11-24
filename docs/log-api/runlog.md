@@ -97,3 +97,17 @@ Regression check (MEASURE at 8feb6a7; no TASK_TARGET). Load average 29.0 → 24.
 
 Median **312,300** changes/s (group-commit baseline 291,862); ~63.9 commits per sync. No
 regression. T5 re-measures after T3.
+
+### T3 start — read_from (development)
+
+- Starting commit: 7cd99b2. No TASK_TARGET; T5 re-measures throughput.
+- Requirements:
+  - `read_from(from)` takes S = last_durable() once and yields every record with
+    max(from, 1) ≤ LSN ≤ S in LSN order, across segments, each with its lsn set;
+  - it starts at the last segment whose first LSN ≤ from;
+  - it decodes only up to S, so a torn or unsynced tail beyond S is never parsed;
+  - it never holds the state mutex while reading;
+  - a corrupt or missing durable record yields one Err, then the iteration ends.
+- Decision (poisoned log): read_from still yields the records up to last_durable(). They are on
+  disk, and last_durable() stops at the last successful sync, so nothing unsynced can be returned.
+- Failing tests first: the read_from section of `crates/log/tests/log_api.rs`.
