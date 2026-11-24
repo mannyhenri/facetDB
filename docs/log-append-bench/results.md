@@ -19,6 +19,10 @@ iteration (criterion `Throughput::Elements`) / criterion's mean time per iterati
 `target/criterion/log_append/writers/<n>/new/{benchmark,estimates}.json`, the same formula the
 locked acceptance tests use.
 
+The benchmark lives in `crates/log/benches`, not `crates/bench`: the dependency rules let
+facet-bench depend only on facet-engine (and facet-core), so a direct facet-log edge would break
+them.
+
 ## Environment
 
 - Date: 2026-11-24, runs started 23:14:03, 23:14:21 and 23:14:37 UTC

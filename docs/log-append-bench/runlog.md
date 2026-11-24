@@ -195,5 +195,20 @@ HEAD db6680d dirty=[] load { 7.82 22.35 20.53 }
 DONE
 ```
 
-- Phase 1: 23 checks, all PASS, 1 min 46 s. Phase 0 still PASS. Locked run-gates-script and
+- Phase 1: 22 checks, all PASS, 1 min 46 s. Phase 0 still PASS. Locked run-gates-script and
   progress-tracking acceptance tests still pass.
+
+### T3 — gate recorded
+
+- `scripts/record_gate.sh 1` with three --decision lines (plain-fsync measurement mode; benchmark in
+  crates/log/benches; crash test built as Log recovery's AC-5), load 6.95 at start: re-ran
+  ./run_gates.sh 1 → `phase 1: PASS (22 checks; cargo test: 156 passed, 0 failed)`, appended
+  `### Phase 1` (time spent 1579 min since `Phase 0: gate passed` 2ac7c42) and the three decisions
+  to PROGRESS.md, committed PROGRESS.md alone as 7341f4f `Phase 1: gate passed`.
+- results.md now states why the benchmark lives in crates/log/benches (cited by the second decision).
+
+### T3 — verdict
+
+DONE. AC-3 `./run_gates.sh 1` exit 0, `phase 1: PASS`, twice (db6680d and inside record_gate.sh).
+Phase 0 still PASS; run-gates unit tests 18/18; run-gates-script and progress-tracking acceptance
+tests pass. No metric for this task.
