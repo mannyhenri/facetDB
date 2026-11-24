@@ -123,3 +123,40 @@ guard.
   (crates/log/tests/group_commit.rs) expected open to refuse existing segments. By the scoping
   decision ("open recovers"), it now expects a reopen to continue the log; it is renamed to match.
 - Failing tests first: the open section of `crates/log/tests/recovery.rs`.
+- Red: `cargo test -p facet-log --test recovery --test group_commit` → `error[E0599]: no method
+  named recovery found for GroupCommitLog` (4×).
+- Change:
+  - `recover::recover(dir, sync)` scans, then applies exactly the report: offset 0 →
+    `remove_file`; else `set_len(offset)` + `sync_file(file)`; then `sync_file(dir)`. A refusal
+    returns before any write.
+  - `Segments::recovered` (no current segment) lets the next write rotate into a new segment named
+    after its LSN.
+  - `GroupCommitLog::open`: `create_dir_all`; `recovery = None` if no segments, else
+    `Some(recover(..))`; `next_lsn = last + 1`, `durable = last`; `recovery()` exposes the report.
+  - `LogWriter` keeps `Segments::create`, which still refuses a directory with segments.
+  - The group-commit unit test was changed as recorded above (now
+    `open_creates_missing_dirs_and_reopens_existing_segments`).
+- Green: `cargo test -p facet-log` → 4 + 11 + 12 + 15 (recovery: 8 from T1, 7 new) + 16 + 5
+  passed. The new tests cover:
+  - a fresh directory (recovery() None);
+  - a clean reopen (nothing changes, open's report == inspect's, LSN 51 alone in a new segment,
+    old segments untouched);
+  - a torn tail cut to the offset, then a second reopen with nothing to cut;
+  - an empty newest segment deleted, then recreated by LSN 31; damage at offset 0 → segment
+    deleted, log restarts at LSN 1;
+  - a refused open (CorruptLog, directory unchanged);
+  - recovery in Full mode;
+  - LogWriter still refusing.
+
+### T2 verdict — DONE (6276697)
+
+TESTS at b8a1e72 (clean tree):
+- fmt and clippy `-D warnings`: exit 0.
+- `cargo test --workspace`: 156 passed, 0 failed (149 + 7).
+- **Locked acceptance/log-recovery AC-1..AC-5 all pass**: AC-1, AC-2, AC-3, AC-4 1/1 each; AC-5
+  (the 50-run crash test) pass, `duration_ms` 7443. T3 records the crash-test evidence.
+- acceptance/log-segments AC-1..AC-4, group-commit AC-1/AC-2 and log-api AC-1..AC-3 pass.
+- `./run_gates.sh 0`: 20 PASS / 0 FAIL.
+
+Measurement: deferred to T4. The commit path is unchanged; open now starts `next_lsn`/`durable`
+from the recovered LSN instead of 1/0.
