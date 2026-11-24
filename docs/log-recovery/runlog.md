@@ -204,3 +204,36 @@ from the recovered LSN instead of 1/0.
 
 The 50-run crash test passes (3 runs above: 2 direct and 1 replay, plus the harness run at T2) in
 about 5 s. It is replayable by seed, and it catches a recovery that loses the newest record.
+
+### T4 — regression guard (measurement only)
+
+- Starting commit: a2d7db7; product code identical to 6276697 (T4 changes no code).
+- Targets: the group-commit median of 3 ≥ 200,000 changes/s (locked acceptance/group-commit/ac-3);
+  the crash test ≤ 2 minutes. Optimise only on a regression.
+- The 1-minute load average was already below 10 (no wait needed). MEASURE at a2d7db7 (clean
+  tree), load average 4.3 → 7.3:
+
+      changes_per_sec=308493 commits=1542887 syncs=24151 writers=64 seconds=5.001 sync=fsync
+      changes_per_sec=310908 commits=1554930 syncs=24335 writers=64 seconds=5.001 sync=fsync
+      changes_per_sec=296679 commits=1483751 syncs=23219 writers=64 seconds=5.001 sync=fsync
+
+- Median **308,493** changes/s (baseline 314,273 at log-api 30b24f4: −1.8%, within run-to-run
+  noise; ~63.9 commits per sync).
+- Locked `node --test acceptance/group-commit/ac-3-throughput.test.mjs` → pass 1, fail 0
+  (15.8 s).
+- Crash test, 3 runs of `node --test acceptance/log-recovery/ac-5-crash.test.mjs` (`duration_ms`,
+  including the throwaway crate's compile):
+  - run 1: pass 1, fail 0, 8271 ms;
+  - run 2: pass 1, fail 0, 7404 ms;
+  - run 3: pass 1, fail 0, 7759 ms.
+  - Without the compile, the 50 runs take about 4.5–5 s (T3). Target ≤ 2 minutes: met.
+
+| Point | Commit | Median changes/s |
+|---|---|---|
+| Log API final (baseline) | 30b24f4 | 314,273 |
+| Log recovery final | a2d7db7 (code 6276697) | **308,493** |
+
+### T4 verdict — DONE
+
+No regression, so no optimisation and no experiments. Recovery only changes `open` (once per
+open); the append and log-thread paths are unchanged.
