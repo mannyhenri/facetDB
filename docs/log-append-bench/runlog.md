@@ -212,3 +212,24 @@ DONE
 DONE. AC-3 `./run_gates.sh 1` exit 0, `phase 1: PASS`, twice (db6680d and inside record_gate.sh).
 Phase 0 still PASS; run-gates unit tests 18/18; run-gates-script and progress-tracking acceptance
 tests pass. No metric for this task.
+
+## Coverage and evidence audit (2026-11-24, HEAD 66d3be1, clean tree)
+
+- Tasks (docs/progress/log-append-bench.md): T1, T2, T3 DONE, 3 of 3; none skipped, blocked or
+  outstanding.
+- Commits: one `[T<n>] … — develop and optimize` commit per task (08557a3, d684dc7, 3dfcce1). The
+  code itself landed in commits made before the tests ran, as the clean-tree rule requires:
+  eb0b5ce (benchmark, labelled WIP) for T1 and db6680d (gate definition) for T3; 7341f4f is the
+  `Phase 1: gate passed` record. T2 changed no code.
+- Retained tree = measured tree: `git diff eb0b5ce -- crates Cargo.lock` is empty, so the
+  benchmark measured in T2 (5030c04) is the one at HEAD; `git diff ae809be -- acceptance` is empty
+  (locked files unchanged). No experiments, no worktrees.
+- TESTS re-run at 66d3be1 (load 4.61 → 7.55): AC-1 exit 0 pass 1 (1 writer 18,614, 8 writers
+  101,833, 64 writers 300,392 appends/s); AC-2 exit 0 pass 1 (64 writers 291,790 appends/s,
+  sync=fsync); `./run_gates.sh 1` exit 0, 22 PASS 0 FAIL, cargo test 156 passed 0 failed,
+  `phase 1: PASS`.
+- Metric: baseline (T1 at eb0b5ce, single runs) 299,541 / 297,247 → final median (T2, 3 runs at
+  5030c04) 301,010 appends/s at 64 writers, sync=fsync; target >= 200,000 MET. Raw outputs,
+  machine, load and command are in the T2 section; this audit's run agrees (291,790-300,392).
+- Gaps: none blocking. The T1 baseline is single runs, the final a median of three, same command
+  and machine (comparable, not identical in sampling).
