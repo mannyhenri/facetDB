@@ -27,6 +27,9 @@ Rebuilt from the project's feature list because the build spec is not in the rep
 - Phase 0: generated data is CSV plus raw little-endian f32 for vectors, no Parquet or Arrow (source: docs/solutions/benchmark-data-generator.md)
 - Phase 0: phase gates are not cumulative and phases without a defined gate exit 2 instead of passing (source: todos/run-gates-script/plan.md)
 - Phase 0: the PROGRESS.md schedule was rebuilt from the feature list because the build spec is not in the repo; budgets and section 7 cuts other than Phase 4's are blank until filled in (source: todos/progress-tracking/plan.md)
+- Phase 1: throughput is measured in plain-fsync mode (SyncMode::Fsync: survives process and OS crash, not power loss on macOS); the default durability mode stays SyncMode::Full (F_FULLFSYNC, ~44 syncs/s on this Mac) (source: docs/log-append-bench/results.md)
+- Phase 1: the log append benchmark lives in crates/log/benches, not crates/bench, because bench may depend only on engine and core (source: docs/log-append-bench/results.md)
+- Phase 1: the crash test was built as Log recovery's AC-5 (acceptance/log-recovery/ac-5-crash.rs) instead of a separate feature (source: todos/crash-test/build-summary.md)
 
 ## Gates
 
@@ -43,3 +46,12 @@ Rebuilt from the project's feature list because the build spec is not in the rep
 - Decision: generated data is CSV plus raw little-endian f32 for vectors, no Parquet or Arrow (source: docs/solutions/benchmark-data-generator.md)
 - Decision: phase gates are not cumulative and phases without a defined gate exit 2 instead of passing (source: todos/run-gates-script/plan.md)
 - Decision: the PROGRESS.md schedule was rebuilt from the feature list because the build spec is not in the repo; budgets and section 7 cuts other than Phase 4's are blank until filled in (source: todos/progress-tracking/plan.md)
+
+### Phase 1
+
+- Date: 2026-11-24
+- Time spent: 1579 min
+- Gate: phase 1: PASS (22 checks; cargo test: 156 passed, 0 failed)
+- Decision: throughput is measured in plain-fsync mode (SyncMode::Fsync: survives process and OS crash, not power loss on macOS); the default durability mode stays SyncMode::Full (F_FULLFSYNC, ~44 syncs/s on this Mac) (source: docs/log-append-bench/results.md)
+- Decision: the log append benchmark lives in crates/log/benches, not crates/bench, because bench may depend only on engine and core (source: docs/log-append-bench/results.md)
+- Decision: the crash test was built as Log recovery's AC-5 (acceptance/log-recovery/ac-5-crash.rs) instead of a separate feature (source: todos/crash-test/build-summary.md)
