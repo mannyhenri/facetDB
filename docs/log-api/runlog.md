@@ -169,3 +169,19 @@ about 55 from unrelated load:
 Median **282,167** changes/s, ≥ 200,000. T3 does not touch the commit path (it adds one `PathBuf`
 field to GroupCommitLog), so the drop from T2's 312,300 tracks the machine load. T5 re-measures on
 a quieter machine.
+
+### T4 start — replay helper in facet-check (development)
+
+- Starting commit: d1e8b3c. No TASK_TARGET.
+- Requirements:
+  - `facet_check::replay(&GroupCommitLog, &Schema) -> Result<Vec<Row>, ReplayError>`, built only on
+    `read_from(Lsn(1))`, so it reads up to the snapshot at the call;
+  - applies batches in LSN order: an insert or an update sets the row for its key (last write
+    wins), a delete removes it, and a delete or update of a missing key is not an error;
+  - returns the live rows sorted by primary key with `facet_core::cmp_values`;
+  - no `Value` as a map key: a `Key` wrapper ordered by cmp_values;
+  - a log error is passed on.
+- Decisions:
+  - Within one batch, inserts are applied first, then updates, then deletes.
+  - A row too short to have a primary key is an error (`ReplayError::RowWithoutKey { lsn }`).
+- Failing tests first: `crates/check/tests/replay.rs`.
