@@ -9,3 +9,7 @@ libc.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+
+[[example]]
+name = "group_commit_throughput"
+test = true

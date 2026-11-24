@@ -64,3 +64,14 @@ Correctness at 9af96e1 (clean tree):
 Measurement: not run. MEASURE needs `examples/group_commit_throughput`, which is T2; T1 has no task
 target. The baseline is taken in T2 on this code (the design matches the scratch reference that
 measured ~110,000–122,000/s).
+
+### T2 start — throughput runner (development, plus the first baseline)
+
+- Starting commit: 948a483.
+- Requirements, from the brief:
+  - Command: `cargo run --release -p facet-log --example group_commit_throughput -- --writers 64 --seconds 5 --sync fsync`; `--sync full` is accepted too.
+  - Runs in a fresh temp directory, removed afterwards.
+  - Each writer loops committing a one-row orders batch (6 small columns, generated in-process) until time is up.
+  - The last stdout line is exactly `changes_per_sec=<n> commits=<c> syncs=<s> writers=<w> seconds=<elapsed> sync=<fsync|full>`.
+  - Bad arguments exit 2 with a usage message.
+- No TASK_TARGET; this task records the baseline for T3.
