@@ -136,3 +136,12 @@ every run. Load 4.35-4.85 throughout. Written up in docs/log-append-bench/result
 DONE. Baseline (T1, eb0b5ce, single runs): 64 writers 299,541 / 297,247. Final (three-run
 median at 5030c04): 301,010 appends/s, sync=fsync. OVERALL_TARGET met. No experiments; no code
 changed.
+
+### T3 Phase 1 gate — start
+
+- Starting commit: 7aa2b9f (feature/log-append-bench), clean tree. Depends on T1 (done).
+- Acceptance: AC-3 `./run_gates.sh 1` exits 0 with last line `phase 1: PASS`, running the shared
+  checks plus acceptance dirs log-segments group-commit log-api log-recovery log-append-bench;
+  scripts/run-gates.test.mjs and README "Phase gates" match; `scripts/record_gate.sh 1` records the
+  gate in PROGRESS.md and commits `Phase 1: gate passed`; `./run_gates.sh 0` still passes.
+- Kind: development (gate definition), no metric.
