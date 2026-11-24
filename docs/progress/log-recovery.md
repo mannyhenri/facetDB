@@ -1,0 +1,16 @@
+# Log recovery: progress
+
+Work: the "Log recovery" feature (slug `log-recovery`), stage 2 task list from the launch context
+(T1 to T4). Run log: `docs/log-recovery/runlog.md`.
+
+| ID | Title | Status | Commit | Notes |
+|---|---|---|---|---|
+| T1 | Shared scan, read-only `inspect`, `LogError::CorruptLog` (crates/log/src/recover.rs) | TODO | | Torn-tail rule (newest segment only), refusal rule, bounded count of valid-looking records after the damage; inspect never changes a byte |
+| T2 | Recovering `GroupCommitLog::open` + `recovery()` | TODO | | Apply exactly the scan's report (set_len + syncs; delete an empty newest segment); start at last + 1 with no current segment; update the unit test that expected open to refuse |
+| T3 | Crash test: 50 consecutive SIGKILL runs on one directory | TODO | | The locked acceptance/log-recovery/ac-5-crash.rs is the crash test (re-executed test binary as the child); record the runs and wall time (target ≤ 2 min) |
+| T4 | Regression guard: group-commit throughput median ≥ 200,000/s; crash-test wall time ×3 | TODO | | Optimise only if it regressed; stop for discussion if it cannot be restored |
+
+## Log
+
+- 2026-11-24: branch feature/log-recovery from feature/log-api @ fba311f (main ba72ce1 lacks
+  crates/log/src/read.rs). Locked acceptance/log-recovery files committed unchanged.
