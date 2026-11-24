@@ -28,6 +28,15 @@ pub enum LogError {
     /// A durable record is not where the log should hold it (its segment is missing, or the
     /// records skip it).
     MissingRecord { lsn: Lsn },
+    /// Damage a torn write cannot explain: in a segment other than the newest, a segment whose
+    /// name is not its first record's LSN, a gap between segments, or a checksum-valid record that
+    /// does not decode. `lsn` is the LSN expected at `offset` in `segment`. Recovery refuses it and
+    /// changes nothing.
+    CorruptLog {
+        segment: PathBuf,
+        offset: u64,
+        lsn: Lsn,
+    },
 }
 
 impl fmt::Display for LogError {
@@ -55,6 +64,16 @@ impl fmt::Display for LogError {
                 write!(f, "{} already holds log segments", dir.display())
             }
             LogError::TooLarge(reason) => write!(f, "batch too large for a log record: {reason}"),
+            LogError::CorruptLog {
+                segment,
+                offset,
+                lsn,
+            } => write!(
+                f,
+                "the log is corrupt at byte {offset} of {} (expected LSN {}); refusing to recover",
+                segment.display(),
+                lsn.0
+            ),
             LogError::MissingRecord { lsn } => {
                 write!(f, "the durable record with LSN {} is missing", lsn.0)
             }

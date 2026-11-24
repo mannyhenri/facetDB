@@ -14,12 +14,14 @@ mod crc;
 mod error;
 mod group;
 mod read;
+mod recover;
 mod segment;
 
 pub use crc::crc32c;
 pub use error::LogError;
 pub use group::{CommitOptions, GroupCommitLog};
 pub use read::ReadFrom;
+pub use recover::{inspect, RecoveryReport, TornTail};
 pub use segment::{read_segment, LogWriter, SyncMode, SEGMENT_BYTES};
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ use crate::error::LogError;
 pub const SEGMENT_BYTES: u64 = 67_108_864;
 
 /// Bytes before the payload: len, crc, lsn.
-const HEADER_BYTES: usize = 16;
+pub(crate) const HEADER_BYTES: usize = 16;
 
 /// How a sync reaches the disk.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -243,28 +243,8 @@ fn read_records(path: &Path, upto: Option<Lsn>) -> Result<Vec<ChangeBatch>, LogE
     let mut batches = Vec::new();
     let mut at = 0usize;
     while at < bytes.len() {
-        let offset = at as u64;
-        let truncated = || LogError::TruncatedRecord { offset };
-        let header = bytes.get(at..at + HEADER_BYTES).ok_or_else(truncated)?;
-        let len = u32::from_le_bytes(header[0..4].try_into().expect("4 bytes")) as usize;
-        let crc = u32::from_le_bytes(header[4..8].try_into().expect("4 bytes"));
-        let lsn = Lsn(u64::from_le_bytes(
-            header[8..16].try_into().expect("8 bytes"),
-        ));
-        let end = (at + HEADER_BYTES)
-            .checked_add(len)
-            .filter(|&end| end <= bytes.len())
-            .ok_or_else(truncated)?;
-        if crc32c(&bytes[at + 8..end]) != crc {
-            return Err(LogError::ChecksumMismatch { offset, lsn });
-        }
-        let batch = codec::decode(lsn, &bytes[at + HEADER_BYTES..end]).map_err(|reason| {
-            LogError::BadPayload {
-                offset,
-                lsn,
-                reason,
-            }
-        })?;
+        let (batch, end) = decode_record(&bytes, at)?;
+        let lsn = batch.lsn;
         batches.push(batch);
         at = end;
         if upto.is_some_and(|upto| lsn >= upto) {
@@ -272,4 +252,35 @@ fn read_records(path: &Path, upto: Option<Lsn>) -> Result<Vec<ChangeBatch>, LogE
         }
     }
     Ok(batches)
+}
+
+/// Decodes the record whose header starts at byte `at` of a segment's `bytes`, returning it and
+/// the offset just past it. Fails if the record is cut short (its length is checked before any
+/// slicing), fails its checksum, or does not decode.
+pub(crate) fn decode_record(bytes: &[u8], at: usize) -> Result<(ChangeBatch, usize), LogError> {
+    let offset = at as u64;
+    let truncated = || LogError::TruncatedRecord { offset };
+    let header = bytes
+        .get(at..at.saturating_add(HEADER_BYTES))
+        .ok_or_else(truncated)?;
+    let len = u32::from_le_bytes(header[0..4].try_into().expect("4 bytes")) as usize;
+    let crc = u32::from_le_bytes(header[4..8].try_into().expect("4 bytes"));
+    let lsn = Lsn(u64::from_le_bytes(
+        header[8..16].try_into().expect("8 bytes"),
+    ));
+    let end = (at + HEADER_BYTES)
+        .checked_add(len)
+        .filter(|&end| end <= bytes.len())
+        .ok_or_else(truncated)?;
+    if crc32c(&bytes[at + 8..end]) != crc {
+        return Err(LogError::ChecksumMismatch { offset, lsn });
+    }
+    let batch = codec::decode(lsn, &bytes[at + HEADER_BYTES..end]).map_err(|reason| {
+        LogError::BadPayload {
+            offset,
+            lsn,
+            reason,
+        }
+    })?;
+    Ok((batch, end))
 }
