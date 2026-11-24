@@ -27,3 +27,14 @@ at, and the raw results.
   - replay not sorting (AC-3).
 
 ## Entries
+
+### T1 start — promote cmp_values (development)
+
+- Starting commit: 8bb5334. No TASK_TARGET (not metric-bearing).
+- Requirements:
+  - one total order on `Value`, public and re-exported as `facet_core::cmp_values`;
+  - `check_same_rows` uses it;
+  - no behaviour change: NaN equals NaN, `0.0` ≠ `-0.0`, kinds ordered Int < Float < Str < Bytes <
+    Vector < Null;
+  - the existing set tests are kept, including the 6×6 kind test.
+- Failing test first: `crates/core/tests/cmp_values.rs` imports `facet_core::cmp_values`.
