@@ -125,10 +125,10 @@ impl GroupCommitLog {
         })
     }
 
-    /// Commits `batch` as the next record and returns its LSN once a sync covers it. The log
-    /// assigns LSNs 1, 2, 3, … in commit order; `batch.lsn` is ignored. After any failed write or
-    /// sync every commit returns Err.
-    pub fn commit(&self, batch: &ChangeBatch) -> Result<Lsn, LogError> {
+    /// Appends `batch` as the next record and returns its LSN once a sync covers it. The log
+    /// assigns LSNs 1, 2, 3, … in append order; `batch.lsn` is ignored. After any failed write or
+    /// sync every append returns Err.
+    pub fn append(&self, batch: &ChangeBatch) -> Result<Lsn, LogError> {
         let record = encode_payload(batch)?;
         let mut state = self.shared.lock();
         if state.failed {
@@ -153,6 +153,18 @@ impl GroupCommitLog {
         }
         self.shared.trace(AckEvent::Acked(lsn));
         Ok(lsn)
+    }
+
+    /// The same as [`GroupCommitLog::append`]: one implementation, one LSN sequence.
+    pub fn commit(&self, batch: &ChangeBatch) -> Result<Lsn, LogError> {
+        self.append(batch)
+    }
+
+    /// The highest LSN a successful sync has covered: every record up to it is on disk. It is
+    /// [`Lsn::ZERO`] before the first sync, never decreases, and stays at the last successful sync
+    /// after a failure.
+    pub fn last_durable(&self) -> Lsn {
+        Lsn(self.shared.durable.load(Ordering::Acquire))
     }
 
     /// Number of group syncs the log thread has made (one per [`AckEvent::Durable`]).
