@@ -39,3 +39,20 @@ at, and the raw results.
   writing a second harness.
 
 ## Entries
+
+### T1 start — shared scan, inspect, CorruptLog (development)
+
+- Starting commit: 457c421. No TASK_TARGET.
+- Requirements:
+  - `facet_log::inspect(dir) -> Result<RecoveryReport, LogError>` is read-only;
+  - `RecoveryReport { last_lsn, segments, torn_tail: Option<TornTail> }` and
+    `TornTail { segment, offset, bytes_cut, dropped_records }`, the names the locked tests use;
+  - only `<20 digits>.log` files are segments; other files are ignored;
+  - file name = first record's LSN, LSNs gapless across segments;
+  - newest segment: the first short header, length past EOF, checksum mismatch or out-of-sequence
+    LSN starts the torn tail (to EOF), and a bounded forward count of valid-looking records is
+    reported;
+  - older segment damage, a misnamed segment, a gap, or a checksum-valid undecodable payload (in
+    any segment) → `LogError::CorruptLog { segment, offset, lsn }` with lsn = the next expected LSN;
+  - the record parser is shared with `read_segment` (no second parser).
+- Failing tests first: `crates/log/tests/recovery.rs` (inspect cases).
