@@ -106,3 +106,20 @@ Correctness at 49079aa (clean tree):
 Note for T3: the scratch reference with the same wake-up scheme reached ~110,000–122,000/s, but it
 wrote one buffer per group. T1 does one write_all syscall per record (~32 per group), which is a
 likely part of the gap.
+
+### T3 start — optimise (optimisation)
+
+- Starting commit: 478d5ce (code 49079aa). TASK_TARGET = the overall target: median of 3 runs ≥ 200,000
+  changes/s (locked AC-3). Baseline 69,434 (T2).
+- Noise: the three baseline runs spread ±3%; across sessions, machine load moved results by ~10%.
+  Keep an experiment only if its median beats the current best by > 10%.
+- Correctness gates per experiment (run in the experiment worktree):
+  - `cargo test -p facet-log` (unit, group_commit, segments and runner tests);
+  - locked AC-1 (`ac-1-grouped-acks`) and AC-2 (`ac-2-segments-in-order`).
+- Hypotheses, ranked by expected gain, confidence and risk:
+  1. E2 — wake-ups: 64 writers block on one Condvar and `notify_all` wakes them all into one mutex.
+     Writers park on an atomic durable LSN; the log thread unparks only the threads in the group it
+     synced. Expected gain large (scratch: ~110k → ~300k). Risk: lost wake-ups on failure or close.
+  2. E1 — one `write_all` per group instead of one per record (~32 syscalls → 1 per group, more
+     only on rotation). Expected gain moderate. Risk: low.
+  3. E3 — fewer allocations on the log thread (reuse the group Vec). Expected gain small.
