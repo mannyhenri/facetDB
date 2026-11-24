@@ -20,3 +20,16 @@ lives in `docs/progress/log-append-bench.md`.
 ## Entries
 
 - 2026-11-24: Load. Branch feature/log-append-bench @ ae809be, clean. Three tasks (T1, T2, T3).
+
+### T1 Criterion benchmark — start
+
+- Starting commit: 49c5015 (feature/log-append-bench), clean tree.
+- Acceptance: locked AC-1 (`acceptance/log-append-bench/ac-1-three-writer-counts.test.mjs`: the run
+  records exactly log_append/writers/{1,8,64}, each with an Elements throughput and a positive mean)
+  and AC-2 (`ac-2-64-writers-200k.test.mjs`: GroupCommitLog + SyncMode::Fsync in the source, no
+  SyncMode::Full; writers/64 >= 200,000 appends/s).
+- Kind: development (the benchmark does not exist). No TASK_TARGET of its own beyond AC-2; the
+  three-run median is T2.
+- Failing first: both locked tests were run before any work and fail (AC-1: `no bench target named
+  append_throughput in facet-log`; AC-2: `benchmark source missing`), recorded at test writing
+  (ae809be) and by NeonCore (3/3 failing).
