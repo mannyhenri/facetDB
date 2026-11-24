@@ -195,6 +195,8 @@ impl Drop for GroupCommitLog {
 
 /// The log thread: one group per loop, until closed with an empty queue or until a failure.
 fn run_log_thread(shared: &Shared, mut segments: Segments) -> Result<(), LogError> {
+    // Reused across groups: each group is written with one write_all per segment.
+    let mut buf = Vec::new();
     loop {
         let mut group = {
             let mut state = shared.lock();
@@ -207,7 +209,7 @@ fn run_log_thread(shared: &Shared, mut segments: Segments) -> Result<(), LogErro
             mem::take(&mut state.queue)
         };
         let last = group.last().expect("group is not empty").lsn;
-        match write_group(&mut segments, &mut group) {
+        match write_group(&mut segments, &mut group, &mut buf) {
             Ok(()) => {
                 shared.syncs.fetch_add(1, Ordering::Relaxed);
                 // Durable is traced before any waiter can see the new durable LSN and ack.
@@ -234,11 +236,15 @@ fn run_log_thread(shared: &Shared, mut segments: Segments) -> Result<(), LogErro
     }
 }
 
-/// Seals, writes and syncs one group in LSN order.
-fn write_group(segments: &mut Segments, group: &mut [Pending]) -> Result<(), LogError> {
-    for pending in group {
+/// Seals one group's records, writes them in LSN order (one write_all per segment) and syncs.
+fn write_group(
+    segments: &mut Segments,
+    group: &mut [Pending],
+    buf: &mut Vec<u8>,
+) -> Result<(), LogError> {
+    for pending in group.iter_mut() {
         seal_record(&mut pending.record, pending.lsn);
-        segments.write(pending.lsn, &pending.record)?;
     }
+    segments.write_group(group.iter().map(|p| (p.lsn, p.record.as_slice())), buf)?;
     segments.sync()
 }

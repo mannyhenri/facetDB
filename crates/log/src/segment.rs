@@ -84,28 +84,63 @@ impl Segments {
     /// Writes `record` (whose LSN is `lsn`) to the current segment, or to a new one named after
     /// `lsn` if it would not fit. The record is written but not synced; see [`Segments::sync`].
     pub(crate) fn write(&mut self, lsn: Lsn, record: &[u8]) -> Result<(), LogError> {
-        let len = record.len() as u64;
-        // A segment is never empty here (a failed first write poisons the caller), so a record
-        // that does not fit always starts a new segment, which then holds it alone if oversize.
-        let fits = matches!(&self.current, Some((_, size)) if size + len <= self.segment_bytes);
-        if !fits {
-            // Records written to the old segment since the last sync must be durable before it
-            // is closed: a later sync only covers the new segment.
-            self.sync()?;
-            let path = self.dir.join(format!("{:020}.log", lsn.0));
-            let file = OpenOptions::new()
-                .append(true)
-                .create_new(true)
-                .open(path)?;
-            // Syncing the file's data does not persist its directory entry; without this the
-            // whole segment could vanish in a crash. If the first write below then fails, an
-            // empty segment stays behind and the caller is poisoned; recovery handles that.
-            sync_file(&File::open(&self.dir)?, self.sync)?;
-            self.current = Some((file, 0));
+        if !self.fits(record.len() as u64) {
+            self.rotate(lsn)?;
+        }
+        self.append_bytes(record)
+    }
+
+    /// Writes several records, in order, with one `write_all` per segment they land in, using
+    /// `buf` as scratch space. Rotation is exactly as for [`Segments::write`].
+    pub(crate) fn write_group<'a>(
+        &mut self,
+        records: impl IntoIterator<Item = (Lsn, &'a [u8])>,
+        buf: &mut Vec<u8>,
+    ) -> Result<(), LogError> {
+        buf.clear();
+        for (lsn, record) in records {
+            if !self.fits(buf.len() as u64 + record.len() as u64) {
+                self.append_bytes(buf)?;
+                buf.clear();
+                self.rotate(lsn)?;
+            }
+            buf.extend_from_slice(record);
+        }
+        self.append_bytes(buf)
+    }
+
+    /// Whether `len` more bytes fit in the current segment. A segment is never empty here (a
+    /// failed first write poisons the caller), so a record that does not fit always starts a new
+    /// segment, which then holds it alone if oversize.
+    fn fits(&self, len: u64) -> bool {
+        matches!(&self.current, Some((_, size)) if size + len <= self.segment_bytes)
+    }
+
+    /// Starts a new segment named after `lsn`, first syncing the old one.
+    fn rotate(&mut self, lsn: Lsn) -> Result<(), LogError> {
+        // Records written to the old segment since the last sync must be durable before it is
+        // closed: a later sync only covers the new segment.
+        self.sync()?;
+        let path = self.dir.join(format!("{:020}.log", lsn.0));
+        let file = OpenOptions::new()
+            .append(true)
+            .create_new(true)
+            .open(path)?;
+        // Syncing the file's data does not persist its directory entry; without this the whole
+        // segment could vanish in a crash. If the first write then fails, an empty segment stays
+        // behind and the caller is poisoned; recovery handles that.
+        sync_file(&File::open(&self.dir)?, self.sync)?;
+        self.current = Some((file, 0));
+        Ok(())
+    }
+
+    fn append_bytes(&mut self, bytes: &[u8]) -> Result<(), LogError> {
+        if bytes.is_empty() {
+            return Ok(());
         }
         let (file, size) = self.current.as_mut().expect("a segment is open");
-        file.write_all(record)?;
-        *size += len;
+        file.write_all(bytes)?;
+        *size += bytes.len() as u64;
         Ok(())
     }
 
