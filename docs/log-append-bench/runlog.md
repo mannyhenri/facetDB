@@ -145,3 +145,55 @@ changed.
   scripts/run-gates.test.mjs and README "Phase gates" match; `scripts/record_gate.sh 1` records the
   gate in PROGRESS.md and commits `Phase 1: gate passed`; `./run_gates.sh 0` still passes.
 - Kind: development (gate definition), no metric.
+
+### T3 — build and gate run
+
+- run_gates.sh: `1) acceptance_dirs="log-segments group-commit log-api log-recovery log-append-bench" ;;`.
+  README "Phase gates" lists the defined gates (0 and 1) and says phases 2-7 are still undefined.
+  scripts/run-gates.test.mjs: phases 2-7 undefined; two new tests: phase 1 runs the shared checks
+  then exactly the Phase 1 dirs (Phase 0 dirs hold a failing file and must not run), and a missing
+  Phase 1 dir fails the gate. Fail first: against the old run_gates.sh, 16 pass / 2 fail (the two
+  new tests); with the change 18/18. Committed db6680d before running the gate.
+- Gate run at db6680d, clean tree (load 5.68 at start):
+
+```
+HEAD db6680d dirty=[] load { 5.68 6.38 6.15 } start 23:17:38Z
+run_gates 1 exit 0 end 23:19:24Z
+PASS cargo fmt --all --check
+PASS cargo clippy --workspace --all-targets -- -D warnings
+PASS cargo build --workspace
+PASS cargo test --workspace
+    cargo test: 156 passed, 0 failed
+PASS forbidden crates (cargo tree --workspace -e normal,dev)
+PASS acceptance/log-segments/ac-1-record-format.test.mjs
+PASS acceptance/log-segments/ac-2-round-trip.test.mjs
+PASS acceptance/log-segments/ac-3-corruption.test.mjs
+PASS acceptance/log-segments/ac-4-rotation.test.mjs
+PASS acceptance/group-commit/ac-1-grouped-acks.test.mjs
+PASS acceptance/group-commit/ac-2-segments-in-order.test.mjs
+PASS acceptance/group-commit/ac-3-throughput.test.mjs
+PASS acceptance/log-api/ac-1-append-last-durable.test.mjs
+PASS acceptance/log-api/ac-2-read-from.test.mjs
+PASS acceptance/log-api/ac-3-replay.test.mjs
+PASS acceptance/log-recovery/ac-1-torn-tail.test.mjs
+PASS acceptance/log-recovery/ac-2-last-durable.test.mjs
+PASS acceptance/log-recovery/ac-3-refuse-older-damage.test.mjs
+PASS acceptance/log-recovery/ac-4-holes.test.mjs
+PASS acceptance/log-recovery/ac-5-crash.test.mjs
+PASS acceptance/log-append-bench/ac-1-three-writer-counts.test.mjs
+PASS acceptance/log-append-bench/ac-2-64-writers-200k.test.mjs
+phase 1: PASS
+run_gates 0 exit 0 phase 0: PASS
+run-gates unit exit 0 ℹ pass 18 ℹ fail 0 
+acceptance/run-gates-script/ac-1-phase0-clean-checkout.test.mjs exit 0 ℹ pass 1 ℹ fail 0 
+acceptance/run-gates-script/ac-2-failing-check-exits-nonzero.test.mjs exit 0 ℹ pass 2 ℹ fail 0 
+acceptance/run-gates-script/ac-3-invalid-phase-usage-error.test.mjs exit 0 ℹ pass 1 ℹ fail 0 
+acceptance/progress-tracking/ac-1-schedule-and-decisions.test.mjs exit 0 ℹ pass 1 ℹ fail 0 
+acceptance/progress-tracking/ac-2-record-passed-gate.test.mjs exit 0 ℹ pass 2 ℹ fail 0 
+acceptance/progress-tracking/ac-3-overrun-requires-cut.test.mjs exit 0 ℹ pass 2 ℹ fail 0 
+HEAD db6680d dirty=[] load { 7.82 22.35 20.53 }
+DONE
+```
+
+- Phase 1: 23 checks, all PASS, 1 min 46 s. Phase 0 still PASS. Locked run-gates-script and
+  progress-tracking acceptance tests still pass.
