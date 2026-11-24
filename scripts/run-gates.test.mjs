@@ -21,6 +21,7 @@ const PHASE0_DIRS = [
   'cargo-workspace', 'core-data-types', 'invariant-checkers', 'benchmark-data-generator',
   'progress-tracking',
 ];
+const PHASE1_DIRS = ['log-segments', 'group-commit', 'log-api', 'log-recovery', 'log-append-bench'];
 // Checks in a default fixture: the shared ones plus one acceptance file per Phase 0 directory.
 const DEFAULT_CHECKS = 5 + PHASE0_DIRS.length;
 const SHARED = [
@@ -47,10 +48,10 @@ exit 0
 `;
 
 /**
- * A fixture repo: run_gates.sh copied in, the four Phase 0 acceptance dirs with one passing test
- * each (override with `files`: dir -> {name: source} or null for "no dir"), and a shim dir.
+ * A fixture repo: run_gates.sh copied in, the Phase 0 acceptance dirs (or `dirs`) with one passing
+ * test each (override with `files`: dir -> {name: source} or null for "no dir"), and a shim dir.
  */
-function fixture({ files = {}, cargo = true, node = 'real' } = {}) {
+function fixture({ dirs = PHASE0_DIRS, files = {}, cargo = true, node = 'real' } = {}) {
   const top = mkdtempSync(join(tmpdir(), 'run-gates-unit-'));
   const repo = join(top, 'repo');
   const shims = join(top, 'shims');
@@ -59,7 +60,7 @@ function fixture({ files = {}, cargo = true, node = 'real' } = {}) {
   assert.ok(existsSync(SCRIPT), 'run_gates.sh does not exist at the repo root');
   copyFileSync(SCRIPT, join(repo, 'run_gates.sh'));
   chmodSync(join(repo, 'run_gates.sh'), 0o755);
-  for (const d of PHASE0_DIRS) {
+  for (const d of dirs) {
     const entries = d in files ? files[d] : { 'ac-1-ok.test.mjs': PASSING };
     if (entries === null) continue;
     mkdirSync(join(repo, 'acceptance', d), { recursive: true });
@@ -212,12 +213,42 @@ test('the forbidden-crate check FAILs on each forbidden crate and on a failing c
   } finally { fx.cleanup(); }
 });
 
+// --- phase 1 -----------------------------------------------------------------------------------
+
+test('phase 1 runs the shared checks, then exactly the Phase 1 acceptance dirs', () => {
+  // Phase 0 dirs exist too (with a failing file), so running any of them would fail the gate.
+  const fx = fixture({
+    dirs: [...PHASE0_DIRS, ...PHASE1_DIRS],
+    files: Object.fromEntries(PHASE0_DIRS.map((d) => [d, { 'ac-1-ok.test.mjs': FAILING }])),
+  });
+  try {
+    const r = run(fx, ['1']);
+    assert.equal(r.status, 0, ctx(r));
+    assert.equal(r.last, 'phase 1: PASS');
+    assert.equal(r.checks.length, 5 + PHASE1_DIRS.length, ctx(r));
+    for (const [, re] of SHARED) assert.match(lineFor(r, re, re.source), /^PASS /);
+    for (const d of PHASE1_DIRS) assert.match(lineFor(r, fileLine(d, 'ac-1-ok.test.mjs'), d), /^PASS /);
+    for (const d of PHASE0_DIRS) assert.ok(!r.all.includes(`acceptance/${d}/`), `phase 1 must not run ${d}${ctx(r)}`);
+    assert.deepEqual(r.cargoCalls, SHARED.map(([a]) => a));
+  } finally { fx.cleanup(); }
+});
+
+test('phase 1 fails when one of its acceptance dirs is missing', () => {
+  const fx = fixture({ dirs: PHASE1_DIRS, files: { 'log-append-bench': null } });
+  try {
+    const r = run(fx, ['1']);
+    assert.equal(r.status, 1, ctx(r));
+    assert.match(lineFor(r, /^(PASS|FAIL) .*acceptance\/log-append-bench/, 'log-append-bench'), /^FAIL /);
+    assert.equal(r.last, `phase 1: FAIL (1 of ${5 + PHASE1_DIRS.length} checks failed)`);
+  } finally { fx.cleanup(); }
+});
+
 // --- exit 2: undefined phases, prerequisites, usage --------------------------------------------
 
-test('phases 1-7 are not defined yet: exit 2 with the message, no cargo call', () => {
+test('phases 2-7 are not defined yet: exit 2 with the message, no cargo call', () => {
   const fx = fixture();
   try {
-    for (let n = 1; n <= 7; n++) {
+    for (let n = 2; n <= 7; n++) {
       const r = run(fx, [String(n)]);
       assert.equal(r.status, 2, `phase ${n}${ctx(r)}`);
       assert.match(r.all, new RegExp(`phase ${n} gate is not defined yet`));

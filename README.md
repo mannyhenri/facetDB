@@ -22,10 +22,17 @@ Exit codes:
 Requirements: Rust via `rust-toolchain.toml`, Node 18 or newer, and a warm cargo cache or network
 access for the first build.
 
+Defined gates:
+
+- Phase 0 (setup): `cargo-workspace`, `core-data-types`, `invariant-checkers`,
+  `benchmark-data-generator`, `progress-tracking`.
+- Phase 1 (the log): `log-segments`, `group-commit`, `log-api`, `log-recovery` (including the
+  50-run crash test), `log-append-bench` (64 writers >= 200,000 appends/s, plain fsync).
+
 Adding a phase: when the feature that closes phase N lands, add a `N)` entry to the `case $phase`
 list in `run_gates.sh` naming its directories under `acceptance/`, e.g.
-`1) acceptance_dirs="log-records group-commit" ;;`. Until then `./run_gates.sh N` prints
-`phase N gate is not defined yet` and exits 2. A listed directory that is missing or holds no
+`2) acceptance_dirs="delta-store snapshot-reads" ;;`. Until then `./run_gates.sh N` prints
+`phase N gate is not defined yet` and exits 2 (phases 2-7 today). A listed directory that is missing or holds no
 `*.test.mjs` file is a failure, not a skip. Never list `acceptance/run-gates-script`: its tests run
 `./run_gates.sh` themselves.
 
