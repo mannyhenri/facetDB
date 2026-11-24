@@ -33,3 +33,39 @@ lives in `docs/progress/log-append-bench.md`.
 - Failing first: both locked tests were run before any work and fail (AC-1: `no bench target named
   append_throughput in facet-log`; AC-2: `benchmark source missing`), recorded at test writing
   (ae809be) and by NeonCore (3/3 failing).
+
+### T1 — build and runs
+
+- Wrote crates/log/benches/append_throughput.rs: group log_append, BenchmarkId::new("writers", n)
+  for n in 1, 8, 64; Throughput::Elements(n × 256) (APPENDS_PER_WRITER, line 21); iter_custom times
+  only the appends (append_iters, line 60); one GroupCommitLog per sample in SyncMode::Fsync
+  (line 65) in a fresh temp dir; one orders row per append (same shape as
+  examples/group_commit_throughput.rs); sample_size 10, warm-up 1 s, measurement 3 s (line 96).
+  After each sample it asserts the appends it claims all happened and are durable (lines 86–87).
+  crates/log/Cargo.toml: criterion.workspace = true (dev) and [[bench]] append_throughput,
+  harness = false. Committed eb0b5ce before running acceptance tests.
+- Locked tests at eb0b5ce (load 4.20 → 4.91):
+
+```
+ac-1-three-writer-counts exit 0 pass 1 fail 0 (29,345 ms incl. build)
+  log_append/writers/1: 20963 appends/s (256 appends per iteration, mean 12.212 ms)
+  log_append/writers/8: 109191 appends/s (2048 appends per iteration, mean 18.756 ms)
+  log_append/writers/64: 299541 appends/s (16384 appends per iteration, mean 54.697 ms)
+ac-2-64-writers-200k exit 0 pass 1 fail 0 (5,247 ms)
+  log_append/writers/64: 297247 appends/s (16384 appends per iteration, mean 55.119 ms), sync=fsync
+```
+
+- Mutation (the false pass found when the tests were written: only one thread appends while
+  Elements claims 64 writers' appends): AC-2 now fails, `panicked at
+  crates/log/benches/append_throughput.rs:86:5: assertion left == right failed`. Reverted with git
+  checkout.
+- Full suite at eb0b5ce, clean tree (load 4.70 before, 6.88 after): cargo fmt --check exit 0;
+  clippy -D warnings exit 0; cargo test --workspace exit 0, 156 passed 0 failed (awk sum); every
+  acceptance/*/*.test.mjs one by one: 35 files, all exit 0, fail 0; ./run_gates.sh 0 exit 0
+  `phase 0: PASS`.
+
+### T1 — verdict
+
+DONE. Baseline: none (no benchmark existed). Final at eb0b5ce: 64 writers 299,541 and 297,247
+appends/s (sync=fsync), 8 writers 109,191, 1 writer 20,963. AC-1 and AC-2 pass. No experiments, so
+none kept or rejected; no crates/log source change. The three-run median is T2.
