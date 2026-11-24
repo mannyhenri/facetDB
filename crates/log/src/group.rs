@@ -3,14 +3,15 @@
 //! A writer encodes its batch, then under one lock takes the next LSN and queues the record, so
 //! queue order is LSN order. The log thread takes everything queued, writes it in that order
 //! (rotating segments as [`LogWriter`](crate::LogWriter) does), syncs once, advances the durable
-//! LSN and wakes the waiters. A writer returns only once the durable LSN covers its record.
+//! LSN and unparks exactly the writers of that group. A writer parks until the durable LSN covers
+//! its record (or the log fails), so no wake-up stampede crosses the shared lock.
 
 use std::io;
 use std::mem;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::thread::{self, JoinHandle};
+use std::thread::{self, JoinHandle, Thread};
 
 use facet_core::invariants::AckEvent;
 use facet_core::{ChangeBatch, Lsn};
@@ -42,24 +43,33 @@ impl Default for CommitOptions {
 /// State shared by the writers and the log thread, under one lock.
 #[derive(Default)]
 struct State {
-    /// Records waiting for the log thread, in LSN order (LSN, sealed later).
-    queue: Vec<(Lsn, Vec<u8>)>,
+    /// Records waiting for the log thread, in LSN order, each with the writer to unpark once it
+    /// is durable (the record is sealed later).
+    queue: Vec<Pending>,
     /// The LSN the next commit gets.
     next_lsn: u64,
-    /// Every record up to this LSN is synced.
-    durable: u64,
-    /// Set when a write or sync failed: no later record may be acknowledged.
+    /// Set when a write or sync failed: no later record may be queued.
     failed: bool,
     /// Set by close/Drop: the log thread finishes the queue and exits.
     closing: bool,
+}
+
+/// One queued commit.
+struct Pending {
+    lsn: Lsn,
+    record: Vec<u8>,
+    writer: Thread,
 }
 
 struct Shared {
     state: Mutex<State>,
     /// Wakes the log thread when work is queued or the log is closing.
     work: Condvar,
-    /// Wakes writers after a sync (or a failure).
-    synced: Condvar,
+    /// Every record up to this LSN is synced. Written only by the log thread, after the sync and
+    /// after tracing `Durable`; writers poll it between parks.
+    durable: AtomicU64,
+    /// Set (before unparking) when a write or sync failed; writers that see it give up.
+    failed: AtomicBool,
     syncs: AtomicU64,
     /// `Some` when the trace is recorded.
     trace: Option<Mutex<Vec<AckEvent>>>,
@@ -100,7 +110,8 @@ impl GroupCommitLog {
                 ..State::default()
             }),
             work: Condvar::new(),
-            synced: Condvar::new(),
+            durable: AtomicU64::new(0),
+            failed: AtomicBool::new(false),
             syncs: AtomicU64::new(0),
             trace: options.record_trace.then(|| Mutex::new(Vec::new())),
         });
@@ -125,19 +136,21 @@ impl GroupCommitLog {
         }
         let lsn = Lsn(state.next_lsn);
         state.next_lsn += 1;
-        state.queue.push((lsn, record));
-        self.shared.work.notify_one();
-        while state.durable < lsn.0 && !state.failed {
-            state = self
-                .shared
-                .synced
-                .wait(state)
-                .unwrap_or_else(|e| e.into_inner());
-        }
-        if state.durable < lsn.0 {
-            return Err(poisoned());
-        }
+        state.queue.push(Pending {
+            lsn,
+            record,
+            writer: thread::current(),
+        });
         drop(state);
+        self.shared.work.notify_one();
+        // park() may return spuriously, and an unpark that lands before it is kept as a token,
+        // so polling the atomics around each park never misses the log thread's wake-up.
+        while self.shared.durable.load(Ordering::Acquire) < lsn.0 {
+            if self.shared.failed.load(Ordering::Acquire) {
+                return Err(poisoned());
+            }
+            thread::park();
+        }
         self.shared.trace(AckEvent::Acked(lsn));
         Ok(lsn)
     }
@@ -183,7 +196,7 @@ impl Drop for GroupCommitLog {
 /// The log thread: one group per loop, until closed with an empty queue or until a failure.
 fn run_log_thread(shared: &Shared, mut segments: Segments) -> Result<(), LogError> {
     loop {
-        let group = {
+        let mut group = {
             let mut state = shared.lock();
             while state.queue.is_empty() && !state.closing {
                 state = shared.work.wait(state).unwrap_or_else(|e| e.into_inner());
@@ -193,20 +206,28 @@ fn run_log_thread(shared: &Shared, mut segments: Segments) -> Result<(), LogErro
             }
             mem::take(&mut state.queue)
         };
-        let last = group.last().expect("group is not empty").0;
-        let result = write_group(&mut segments, group);
-        let mut state = shared.lock();
-        match result {
+        let last = group.last().expect("group is not empty").lsn;
+        match write_group(&mut segments, &mut group) {
             Ok(()) => {
                 shared.syncs.fetch_add(1, Ordering::Relaxed);
                 // Durable is traced before any waiter can see the new durable LSN and ack.
                 shared.trace(AckEvent::Durable(last));
-                state.durable = last.0;
-                shared.synced.notify_all();
+                shared.durable.store(last.0, Ordering::Release);
+                for pending in &group {
+                    pending.writer.unpark();
+                }
             }
             Err(e) => {
+                // Under the lock, so no writer queues after this; wake this group and everyone
+                // already queued behind it, and none of them is acknowledged.
+                let mut state = shared.lock();
                 state.failed = true;
-                shared.synced.notify_all();
+                shared.failed.store(true, Ordering::Release);
+                let queued = mem::take(&mut state.queue);
+                drop(state);
+                for pending in group.iter().chain(&queued) {
+                    pending.writer.unpark();
+                }
                 return Err(e);
             }
         }
@@ -214,10 +235,10 @@ fn run_log_thread(shared: &Shared, mut segments: Segments) -> Result<(), LogErro
 }
 
 /// Seals, writes and syncs one group in LSN order.
-fn write_group(segments: &mut Segments, group: Vec<(Lsn, Vec<u8>)>) -> Result<(), LogError> {
-    for (lsn, mut record) in group {
-        seal_record(&mut record, lsn);
-        segments.write(lsn, &record)?;
+fn write_group(segments: &mut Segments, group: &mut [Pending]) -> Result<(), LogError> {
+    for pending in group {
+        seal_record(&mut pending.record, pending.lsn);
+        segments.write(pending.lsn, &pending.record)?;
     }
     segments.sync()
 }
