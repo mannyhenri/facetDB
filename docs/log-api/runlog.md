@@ -227,3 +227,34 @@ unrelated work:
     changes_per_sec=298561 commits=1493265 syncs=23384 writers=64 seconds=5.002 sync=fsync
 
 Median **285,837** changes/s, ≥ 200,000. T4 does not touch facet-log. T5 is the final guard.
+
+### T5 — throughput regression guard (measurement only)
+
+- Starting commit: a57653a; product code identical to 4425c0a (T5 changes no code).
+- Target: the group-commit throughput median of 3 stays ≥ 200,000 changes/s (locked
+  acceptance/group-commit/ac-3). Optimise only if it regressed.
+- Waited for the 1-minute load average to fall below 10 (75 s; unrelated load from a headless
+  Chromium and the Logitech agent had pushed the 5-minute average to ~55). Then ran MEASURE at
+  a57653a (clean tree), load average 9.8 → 8.4:
+
+      changes_per_sec=285526 commits=1428000 syncs=22368 writers=64 seconds=5.001 sync=fsync
+      changes_per_sec=320546 commits=1603259 syncs=25086 writers=64 seconds=5.002 sync=fsync
+      changes_per_sec=314273 commits=1571750 syncs=24602 writers=64 seconds=5.001 sync=fsync
+
+- Median **314,273** changes/s; ~63.9 commits per sync.
+- Locked `node --test acceptance/group-commit/ac-3-throughput.test.mjs` → pass 1, fail 0
+  (15.8 s); load average at the end 8.3.
+
+| Point | Commit | Median changes/s | Load (1 min) |
+|---|---|---|---|
+| Group-commit final (baseline) | 979ffee | 291,862 | ~8 |
+| After T2 (append, last_durable) | 8feb6a7 | 312,300 | ~29 |
+| After T3 (read_from) | a81eb49 | 282,167 | ~16 (5 min ~55) |
+| After T4 (replay) | 640f0a4 | 285,837 | ~33 (5 min ~60) |
+| T5 final | a57653a | **314,273** | ~9 |
+
+### T5 verdict — DONE
+
+No regression: the final median is 314,273, above both the 200,000 target and the 291,862
+group-commit baseline, so no optimisation was needed and no experiment was run. The T3/T4 dips
+tracked machine load; none of T2–T4 changed the commit hot path.
