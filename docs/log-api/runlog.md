@@ -38,3 +38,25 @@ at, and the raw results.
     Vector < Null;
   - the existing set tests are kept, including the 6×6 kind test.
 - Failing test first: `crates/core/tests/cmp_values.rs` imports `facet_core::cmp_values`.
+- Red: `cargo test -p facet-core --test cmp_values` → `error[E0432]: unresolved import
+  facet_core::cmp_values`.
+- Change:
+  - the function (unchanged body) and its two set tests moved from `invariants.rs` to the new
+    private module `crates/core/src/order.rs`;
+  - `pub use order::cmp_values` in `lib.rs`;
+  - `invariants.rs` imports `crate::cmp_values` for `check_same_rows`, `run_end` and `rows_equal`.
+- Green: `cargo test -p facet-core` → 54 unit tests pass (including `order::tests::
+  cmp_values_orders_kinds_and_is_bitwise_for_floats` and
+  `cmp_values_orders_every_pair_of_kinds_by_rank`), the new integration test 1/1, doctests 1/1.
+
+### T1 verdict — DONE (e07dba3)
+
+TESTS at 56a8b69 (clean tree):
+- `cargo fmt --all --check` exit 0; `cargo clippy --workspace --all-targets -- -D warnings` exit 0.
+- `cargo test --workspace`: 123 passed, 0 failed (122 before, plus the new integration test).
+- acceptance/group-commit AC-1 and AC-2 pass; acceptance/log-segments AC-1..AC-4 pass.
+- `./run_gates.sh 0`: 20 PASS / 0 FAIL.
+- acceptance/log-api AC-1..AC-3 still fail (`append`, `read_from` and `facet_check::replay` come in
+  T2–T4), as expected.
+
+Measurement: not applicable. T1 does not touch facet-log; T5 owns the throughput regression guard.
