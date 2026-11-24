@@ -1,6 +1,7 @@
 //! Recovery beyond the locked acceptance tests: inspect's scan over every edge (fresh and clean
 //! logs, each kind of torn tail, an empty newest segment, each kind of refusal, power-cut holes,
-//! junk files, a garbage length), always leaving every byte unchanged.
+//! junk files, a garbage length), always leaving every byte unchanged; and the recovering open
+//! (applying exactly that report, then continuing in a new segment).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -347,4 +348,168 @@ fn an_undecodable_record_is_refused_in_any_segment() {
         rewrite(&seg, off, len, lsn, |p| p.fill(0xff));
         expect_corrupt(dir.path(), &seg, off, lsn);
     }
+}
+
+// --- the recovering open -------------------------------------------------------------------------
+
+fn fsync() -> CommitOptions {
+    CommitOptions {
+        sync: SyncMode::Fsync,
+        segment_bytes: 1024,
+        ..Default::default()
+    }
+}
+
+fn lsns(log: &GroupCommitLog) -> Vec<u64> {
+    log.read_from(Lsn(1))
+        .unwrap()
+        .map(|r| r.unwrap().lsn.0)
+        .collect()
+}
+
+#[test]
+fn a_fresh_directory_is_a_new_log_with_no_recovery_report() {
+    let dir = TempDir::new("open-fresh");
+    let log = GroupCommitLog::open(dir.path(), fsync()).unwrap();
+    assert!(log.recovery().is_none());
+    assert_eq!(log.last_durable(), Lsn(0));
+    assert_eq!(log.append(&order(1)).unwrap(), Lsn(1));
+    log.close().unwrap();
+}
+
+#[test]
+fn a_clean_reopen_changes_nothing_and_continues_in_a_new_segment() {
+    let dir = TempDir::new("open-clean");
+    write_log(dir.path(), 50, 1024);
+    let before = snapshot(dir.path());
+    let expected = inspect(dir.path()).unwrap();
+    let log = GroupCommitLog::open(dir.path(), fsync()).unwrap();
+    assert!(
+        snapshot(dir.path()) == before,
+        "a clean recovery changes nothing"
+    );
+    assert_eq!(
+        log.recovery(),
+        Some(&expected),
+        "open applies exactly what inspect reports"
+    );
+    assert_eq!(log.last_durable(), Lsn(50));
+    assert_eq!(log.append(&order(51)).unwrap(), Lsn(51));
+    log.close().unwrap();
+    let mut after = snapshot(dir.path());
+    let new = after
+        .remove(&format!("{:020}.log", 51))
+        .expect("LSN 51 starts a new segment");
+    assert_eq!(records_in(&new), vec![51]);
+    assert!(after == before, "the old segments were not written again");
+}
+
+fn records_in(bytes: &[u8]) -> Vec<u64> {
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let len = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+        out.push(u64::from_le_bytes(
+            bytes[at + 8..at + 16].try_into().unwrap(),
+        ));
+        at += 16 + len;
+    }
+    out
+}
+
+#[test]
+fn a_torn_tail_is_cut_to_the_reported_offset_and_the_log_continues() {
+    let (dir, seg, off, len) = one_segment("open-torn");
+    edit(&seg, |b| b[(off + len - 1) as usize] ^= 1);
+    let expected = inspect(dir.path()).unwrap();
+    let log = GroupCommitLog::open(dir.path(), fsync()).unwrap();
+    assert_eq!(log.recovery(), Some(&expected));
+    assert_eq!(fs::metadata(&seg).unwrap().len(), off);
+    assert_eq!(log.last_durable(), Lsn(39));
+    assert_eq!(lsns(&log), (1..=39).collect::<Vec<_>>());
+    assert_eq!(log.append(&order(40)).unwrap(), Lsn(40));
+    log.close().unwrap();
+
+    // Reopening again finds nothing to cut and keeps every record.
+    let log = GroupCommitLog::open(dir.path(), fsync()).unwrap();
+    assert_eq!(log.recovery().unwrap().torn_tail, None);
+    assert_eq!(lsns(&log), (1..=40).collect::<Vec<_>>());
+    log.close().unwrap();
+}
+
+#[test]
+fn a_newest_segment_with_no_valid_record_is_deleted() {
+    // empty (a rotation's new file, crashed before its first record)
+    let dir = TempDir::new("open-empty-newest");
+    write_log(dir.path(), 30, 1024);
+    let empty = seg_path(dir.path(), 31);
+    fs::write(&empty, b"").unwrap();
+    let log = GroupCommitLog::open(dir.path(), fsync()).unwrap();
+    assert!(!empty.exists(), "the empty newest segment is deleted");
+    assert_eq!(log.last_durable(), Lsn(30));
+    assert_eq!(log.append(&order(31)).unwrap(), Lsn(31));
+    log.close().unwrap();
+    assert!(
+        empty.exists(),
+        "LSN 31 starts a fresh segment of the same name"
+    );
+    assert_eq!(
+        records(&empty).iter().map(|r| r.2).collect::<Vec<_>>(),
+        vec![31]
+    );
+
+    // damaged at offset 0, in the only segment
+    let (dir, seg, _, _) = one_segment("open-zero");
+    edit(&seg, |b| b[20] ^= 1);
+    let log = GroupCommitLog::open(dir.path(), fsync()).unwrap();
+    assert!(!seg.exists());
+    assert_eq!(log.last_durable(), Lsn(0));
+    assert!(lsns(&log).is_empty());
+    assert_eq!(log.append(&order(1)).unwrap(), Lsn(1));
+    log.close().unwrap();
+}
+
+#[test]
+fn a_refused_open_changes_nothing_on_disk() {
+    let dir = many_segments("open-refused");
+    let f = firsts(dir.path())[1];
+    let seg = seg_path(dir.path(), f);
+    let (off, len, lsn) = records(&seg)[1];
+    edit(&seg, |b| b[(off + len - 1) as usize] ^= 1);
+    let before = snapshot(dir.path());
+    match GroupCommitLog::open(dir.path(), fsync()) {
+        Err(LogError::CorruptLog {
+            segment,
+            offset,
+            lsn: l,
+        }) => assert_eq!((segment, offset, l), (seg, off, Lsn(lsn))),
+        Ok(_) => panic!("open must refuse"),
+        Err(e) => panic!("expected CorruptLog, got {e:?}"),
+    }
+    assert!(snapshot(dir.path()) == before);
+}
+
+#[test]
+fn recovery_in_full_sync_mode_also_cuts_and_continues() {
+    let (dir, seg, off, _) = one_segment("open-full");
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&seg)
+        .unwrap()
+        .set_len(off + 5)
+        .unwrap();
+    let log = GroupCommitLog::open(dir.path(), CommitOptions::default()).unwrap();
+    assert_eq!(fs::metadata(&seg).unwrap().len(), off);
+    assert_eq!(log.append(&order(40)).unwrap(), Lsn(40));
+    log.close().unwrap();
+}
+
+#[test]
+fn log_writer_still_refuses_a_directory_with_segments() {
+    let dir = TempDir::new("logwriter");
+    write_log(dir.path(), 3, 1024);
+    assert!(matches!(
+        facet_log::LogWriter::create(dir.path(), 1024),
+        Err(LogError::DirectoryNotEmpty(_))
+    ));
 }

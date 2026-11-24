@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use facet_core::Lsn;
 
 use crate::error::LogError;
-use crate::segment::{decode_record, segment_path, HEADER_BYTES};
+use crate::segment::{decode_record, segment_path, sync_file, SyncMode, HEADER_BYTES};
 
 /// What recovery finds in a log directory, and would do to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +45,25 @@ pub struct TornTail {
 /// [`LogError::CorruptLog`].
 pub fn inspect(dir: &Path) -> Result<RecoveryReport, LogError> {
     scan(dir)
+}
+
+/// Recovers the log in `dir`: scans it, then applies exactly the report, durably, in `sync` mode.
+/// A torn tail is cut back to its offset (or its segment deleted if no valid record is left), and
+/// the file and the directory are synced before this returns. A refusal changes nothing.
+pub(crate) fn recover(dir: &Path, sync: SyncMode) -> Result<RecoveryReport, LogError> {
+    let report = scan(dir)?;
+    if let Some(tail) = &report.torn_tail {
+        if tail.offset == 0 {
+            fs::remove_file(&tail.segment)?;
+        } else {
+            let file = fs::OpenOptions::new().write(true).open(&tail.segment)?;
+            file.set_len(tail.offset)?;
+            sync_file(&file, sync)?;
+        }
+        // The new length, or the removed name, must survive a crash too.
+        sync_file(&fs::File::open(dir)?, sync)?;
+    }
+    Ok(report)
 }
 
 /// First LSNs of the segment files in `dir` (named `<20 digits>.log`), sorted; other files are not

@@ -140,17 +140,17 @@ fn default_options_are_full_sync_64_mib_segments_and_no_trace() {
 }
 
 #[test]
-fn open_creates_missing_dirs_and_refuses_existing_segments() {
+fn open_creates_missing_dirs_and_reopens_existing_segments() {
     let root = TempDir::new("open");
     let nested = root.path().join("a").join("b");
     let log = GroupCommitLog::open(&nested, fsync_options()).expect("creates missing dirs");
     log.commit(&order(1)).unwrap();
     log.close().unwrap();
-    match GroupCommitLog::open(&nested, fsync_options()) {
-        Err(LogError::DirectoryNotEmpty(p)) => assert_eq!(p, nested),
-        Err(e) => panic!("expected DirectoryNotEmpty, got {e:?}"),
-        Ok(_) => panic!("open must refuse a directory that holds segments"),
-    }
+    // A directory that holds segments is recovered and continued, not refused.
+    let log = GroupCommitLog::open(&nested, fsync_options()).expect("reopens");
+    assert_eq!(log.last_durable(), Lsn(1));
+    assert_eq!(log.commit(&order(2)).unwrap(), Lsn(2));
+    log.close().unwrap();
 }
 
 // --- single writer, full sync ------------------------------------------------------------------

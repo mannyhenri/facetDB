@@ -81,6 +81,17 @@ impl Segments {
         })
     }
 
+    /// Continues a recovered log in `dir`: there is no current segment, so the next write starts a
+    /// new one named after its LSN, and a recovered segment is never written again.
+    pub(crate) fn recovered(dir: &Path, segment_bytes: u64, sync: SyncMode) -> Segments {
+        Segments {
+            dir: dir.to_path_buf(),
+            segment_bytes,
+            sync,
+            current: None,
+        }
+    }
+
     /// Writes `record` (whose LSN is `lsn`) to the current segment, or to a new one named after
     /// `lsn` if it would not fit. The record is written but not synced; see [`Segments::sync`].
     pub(crate) fn write(&mut self, lsn: Lsn, record: &[u8]) -> Result<(), LogError> {

@@ -6,6 +6,7 @@
 //! LSN and unparks exactly the writers of that group. A writer parks until the durable LSN covers
 //! its record (or the log fails), so no wake-up stampede crosses the shared lock.
 
+use std::fs;
 use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,7 @@ use facet_core::{ChangeBatch, Lsn};
 
 use crate::error::LogError;
 use crate::read::ReadFrom;
+use crate::recover::{recover, segment_firsts, RecoveryReport};
 use crate::segment::{encode_payload, seal_record, Segments, SyncMode, SEGMENT_BYTES};
 
 /// How a [`GroupCommitLog`] writes and syncs.
@@ -91,6 +93,8 @@ impl Shared {
 /// A log that many threads commit to at once. See the module docs.
 pub struct GroupCommitLog {
     dir: PathBuf,
+    /// What opening an existing log recovered; `None` for a new log.
+    recovery: Option<RecoveryReport>,
     shared: Arc<Shared>,
     log_thread: Option<JoinHandle<Result<(), LogError>>>,
 }
@@ -102,17 +106,27 @@ fn poisoned() -> LogError {
 }
 
 impl GroupCommitLog {
-    /// Starts a log in `dir` (created if missing; refused if it already holds `.log` files) and
-    /// its log thread. No file is written until the first commit.
+    /// Opens the log in `dir` and starts its log thread. A missing directory (created) or one with
+    /// no segments starts a new log. Otherwise the log is recovered first (see
+    /// [`inspect`](crate::inspect)): a torn tail of the newest segment is cut off, durably, and the
+    /// log continues at the LSN after the last record that survives, in a new segment; damage a
+    /// torn write cannot explain is [`LogError::CorruptLog`] and changes nothing.
     pub fn open(dir: &Path, options: CommitOptions) -> Result<GroupCommitLog, LogError> {
-        let segments = Segments::create(dir, options.segment_bytes, options.sync)?;
+        fs::create_dir_all(dir)?;
+        let recovery = if segment_firsts(dir)?.is_empty() {
+            None
+        } else {
+            Some(recover(dir, options.sync)?)
+        };
+        let last = recovery.as_ref().map_or(0, |r| r.last_lsn.0);
+        let segments = Segments::recovered(dir, options.segment_bytes, options.sync);
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
-                next_lsn: 1,
+                next_lsn: last + 1,
                 ..State::default()
             }),
             work: Condvar::new(),
-            durable: AtomicU64::new(0),
+            durable: AtomicU64::new(last),
             failed: AtomicBool::new(false),
             syncs: AtomicU64::new(0),
             trace: options.record_trace.then(|| Mutex::new(Vec::new())),
@@ -123,6 +137,7 @@ impl GroupCommitLog {
             .spawn(move || run_log_thread(&thread_shared, segments))?;
         Ok(GroupCommitLog {
             dir: dir.to_path_buf(),
+            recovery,
             shared,
             log_thread: Some(log_thread),
         })
@@ -177,6 +192,12 @@ impl GroupCommitLog {
     /// records up to the last successful sync can still be read.
     pub fn read_from(&self, from: Lsn) -> Result<ReadFrom, LogError> {
         ReadFrom::new(&self.dir, from, self.last_durable())
+    }
+
+    /// What opening this log recovered: `None` for a new log (no segments were found), else the
+    /// report it applied, the same one [`inspect`](crate::inspect) gave before.
+    pub fn recovery(&self) -> Option<&RecoveryReport> {
+        self.recovery.as_ref()
     }
 
     /// Number of group syncs the log thread has made (one per [`AckEvent::Durable`]).
