@@ -37,3 +37,30 @@ the machine load, the three last lines, the median, and commits per sync.
     concurrency, close/Drop draining, an injected write failure poisoning the log, the default
     options, and the open() directory rules.
 - No TASK_TARGET; throughput is measured only as a regression baseline (T3 owns the target).
+
+### T1 verdict — DONE (9af96e1)
+
+Implementation (`crates/log/src/group.rs`, `crates/log/src/segment.rs`):
+- `GroupCommitLog`, `CommitOptions` and `SyncMode` (Full = `sync_data`, Fsync = `libc::fsync`).
+- Shared crate-private `Segments` (write / rotate / sync); the old segment is synced before rotation.
+- Writer-side payload encoding (`encode_payload`); the log thread seals the record with LSN + CRC.
+- One Mutex + one Condvar with `notify_all` (the simple design; T3 tunes it).
+- The log is poisoned on any write or sync failure, and close/Drop drain and join.
+- `LogWriter` keeps its behaviour on top of `Segments` (Full).
+
+Tests written first (`crates/log/tests/group_commit.rs`, 11): they failed with E0432 before the code
+existed. They cover: the ack invariant via `check_ack_after_durable`, trace off by default, the
+default options, open() rules, a single writer (Full, 5 syncs for 5 commits), rotation under
+concurrency (32×30 commits, 4 KiB segments), close and Drop draining, an unused log, and an injected
+write failure (read-only dir) poisoning the log for one writer and for 16 concurrent waiters.
+
+Correctness at 9af96e1 (clean tree):
+- locked AC-1 `ac-1-grouped-acks`: pass 1 fail 0 (4.1 s, Full)
+- locked AC-2 `ac-2-segments-in-order`: pass 1 fail 0 (3.1 s)
+- `acceptance/log-segments/ac-1..ac-4`: pass 1 fail 0 each
+- `cargo test --workspace`: 117 passed, 0 failed (summed by awk)
+- `./run_gates.sh 0`: exit 0, 20 PASS / 0 FAIL
+
+Measurement: not run. MEASURE needs `examples/group_commit_throughput`, which is T2; T1 has no task
+target. The baseline is taken in T2 on this code (the design matches the scratch reference that
+measured ~110,000–122,000/s).

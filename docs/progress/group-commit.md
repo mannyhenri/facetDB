@@ -5,7 +5,7 @@ Work: the "Group commit" feature (slug `group-commit`), stage 2 task list from t
 
 | ID | Title | Status | Commit | Notes |
 |---|---|---|---|---|
-| T1 | Correct slice: GroupCommitLog, CommitOptions, SyncMode, log thread, rotation sync, poisoning, close/Drop drain, writer-side encoding; ack invariant test first; unit tests | TODO | | Done when locked AC-1 and AC-2 pass, `./run_gates.sh 0` is green and acceptance/log-segments passes |
+| T1 | Correct slice: GroupCommitLog, CommitOptions, SyncMode, log thread, rotation sync, poisoning, close/Drop drain, writer-side encoding; ack invariant test first; unit tests | DONE | 9af96e1 | Done when locked AC-1 and AC-2 pass, `./run_gates.sh 0` is green and acceptance/log-segments passes |
 | T2 | Throughput runner `crates/log/examples/group_commit_throughput.rs` | TODO | | Flags, one orders row per commit, last-line format exactly as in the brief |
 | T3 | Optimise to a median ≥ 200,000 changes/s (locked AC-3) | TODO | | Stop for discussion if not reached after the fair levers |
 
@@ -13,3 +13,4 @@ Work: the "Group commit" feature (slug `group-commit`), stage 2 task list from t
 
 - 2026-11-24: branch `feature/group-commit` from `feature/log-segments` @ eb91d1a (main 220a393 lacks
   `crates/log/src/segment.rs`). Locked `acceptance/group-commit/*` committed unchanged.
+- 2026-11-24: T1 DONE at 9af96e1. Locked AC-1/AC-2 pass, log-segments passes, 117 workspace tests, gate 20/20. Baseline throughput deferred to T2 (needs the runner).
