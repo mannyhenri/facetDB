@@ -106,3 +106,20 @@ TESTS at c22ff0a (clean tree):
 
 Measurement: not applicable (T1 adds a read-only scan; the commit path is untouched). T4 owns the
 guard.
+
+### T2 start — recovering open and recovery() (development)
+
+- Starting commit: 40b6ce0. No TASK_TARGET; T4 re-measures throughput.
+- Requirements:
+  - `GroupCommitLog::open`: a missing or segment-less directory starts a new log;
+  - otherwise it runs the T1 scan (a refusal changes nothing) and applies exactly the report:
+    set_len to the damage offset, then sync the file and the directory in the log's SyncMode; or
+    delete a newest segment left with no valid record, then sync the directory;
+  - it starts with next LSN = last + 1, durable = last, and no current segment, so the next append
+    creates a new segment named after its LSN through the existing rotate path;
+  - `recovery() -> Option<&RecoveryReport>` is Some exactly when the directory held segments;
+  - LogWriter::create keeps refusing a directory with segments.
+- Decision change: `open_creates_missing_dirs_and_refuses_existing_segments`
+  (crates/log/tests/group_commit.rs) expected open to refuse existing segments. By the scoping
+  decision ("open recovers"), it now expects a reopen to continue the log; it is renamed to match.
+- Failing tests first: the open section of `crates/log/tests/recovery.rs`.
