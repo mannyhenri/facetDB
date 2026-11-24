@@ -258,3 +258,39 @@ Median **285,837** changes/s, ≥ 200,000. T4 does not touch facet-log. T5 is th
 No regression: the final median is 314,273, above both the 200,000 target and the 291,862
 group-commit baseline, so no optimisation was needed and no experiment was run. The T3/T4 dips
 tracked machine load; none of T2–T4 changed the commit hot path.
+
+## Audit — coverage and evidence (2026-11-24, at 30b24f4)
+
+Environment (every measurement in this log): Intel(R) Xeon(R) W-3265M CPU @ 2.70GHz, 48 logical CPUs, 96 GiB RAM, macOS 26.7, rustc 1.94.0. Release build of `examples/group_commit_throughput`, SyncMode::Fsync, 64 writers, 5 s per run.
+
+Coverage:
+- T1–T5 are DONE in `docs/progress/log-api.md`, with nothing skipped, blocked or outstanding.
+- Each has one scoped task commit: `[T1]` 1c27e79, `[T2]` 7cd99b2, `[T3]` d1e8b3c, `[T4]` a57653a,
+  `[T5]` 30b24f4.
+- The code is in e07dba3, 23303ad, 1e1caee and 4425c0a; T5 changed no code.
+- The locked acceptance/log-api files are unchanged since 185b016.
+
+Correctness, TESTS at 30b24f4 (clean tree; product code identical to 4425c0a, `git diff --quiet
+4425c0a HEAD -- crates Cargo.toml Cargo.lock` → 0):
+- `cargo test --workspace`: 141 passed, 0 failed.
+- Locked log-api AC-1 1/1, AC-2 1/1, AC-3 2/2.
+- group-commit AC-1 and AC-2 pass; log-segments AC-1..AC-4 pass.
+- `./run_gates.sh 0`: 20 PASS / 0 FAIL.
+
+Metrics:
+- T5 is the only metric-bearing task (a regression guard).
+- The baseline is the group-commit final at 979ffee (median 291,862,
+  `docs/group-commit/runlog.md`, same MEASURE and machine).
+- Checks after T2, T3 and T4, and T5's final, each have raw lines and load averages.
+- No experiments were run, so there are no keep/revert decisions.
+
+Final tree reproduces the result: re-measured at 30b24f4, load average 8.2 → 8.5.
+
+    changes_per_sec=316550 commits=1583328 syncs=24782 writers=64 seconds=5.002 sync=fsync
+    changes_per_sec=294291 commits=1471872 syncs=23048 writers=64 seconds=5.001 sync=fsync
+    changes_per_sec=327578 commits=1638315 syncs=25643 writers=64 seconds=5.001 sync=fsync
+
+Median **316,550**, which confirms T5's 314,273 on the retained tree. Target ≥ 200,000: met.
+
+Evidence gap found and closed: the environment identity was not recorded earlier in this log; it is
+added above.
