@@ -75,3 +75,34 @@ measured ~110,000–122,000/s).
   - The last stdout line is exactly `changes_per_sec=<n> commits=<c> syncs=<s> writers=<w> seconds=<elapsed> sync=<fsync|full>`.
   - Bad arguments exit 2 with a usage message.
 - No TASK_TARGET; this task records the baseline for T3.
+
+### T2 verdict — DONE (49079aa)
+
+Runner: `crates/log/examples/group_commit_throughput.rs`, with `[[example]] test = true` so `cargo test`
+runs its 5 unit tests (defaults, flags in any order, 9 bad inputs, exact result line, a short real
+run). They failed with E0425/E0422 before the code existed and pass now. Bad arguments exit 2 with a
+usage message.
+
+**Baseline** (T1 design: one Mutex, Condvar notify_all, one write_all per record) at 49079aa.
+Command: `cargo build --release -p facet-log --example group_commit_throughput`, then 3 ×
+`target/release/examples/group_commit_throughput --writers 64 --seconds 5 --sync fsync`.
+Load average 9.30 before, 10.29 after.
+
+    changes_per_sec=69682 commits=348505 syncs=10834 writers=64 seconds=5.001 sync=fsync
+    changes_per_sec=65908 commits=329638 syncs=10270 writers=64 seconds=5.001 sync=fsync
+    changes_per_sec=69434 commits=347260 syncs=10790 writers=64 seconds=5.001 sync=fsync
+
+- Median **69,434 changes/s**; ~32 commits per sync; ~2,150 syncs/s (~0.46 ms per group).
+- The locked AC-3, run separately, fails as expected before T3: median 74,548 (runs 72,840, 74,548,
+  76,161).
+- Full mode spot check (2 s): `changes_per_sec=1505 commits=3048 syncs=91 … sync=full` (~33 commits
+  per 22 ms sync).
+
+Correctness at 49079aa (clean tree):
+- locked AC-1 and AC-2: pass; `acceptance/log-segments` AC-1..AC-4: pass;
+- `cargo test --workspace`: 122 passed, 0 failed;
+- `./run_gates.sh 0`: 20 PASS / 0 FAIL.
+
+Note for T3: the scratch reference with the same wake-up scheme reached ~110,000–122,000/s, but it
+wrote one buffer per group. T1 does one write_all syscall per record (~32 per group), which is a
+likely part of the gap.
