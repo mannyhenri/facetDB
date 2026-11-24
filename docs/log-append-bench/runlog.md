@@ -69,3 +69,12 @@ ac-2-64-writers-200k exit 0 pass 1 fail 0 (5,247 ms)
 DONE. Baseline: none (no benchmark existed). Final at eb0b5ce: 64 writers 299,541 and 297,247
 appends/s (sync=fsync), 8 writers 109,191, 1 writer 20,963. AC-1 and AC-2 pass. No experiments, so
 none kept or rejected; no crates/log source change. The three-run median is T2.
+
+### T2 Measure — start
+
+- Starting commit: 08557a3 (feature/log-append-bench), clean tree; benchmark code at eb0b5ce.
+- Acceptance: three invocations of `cargo bench -p facet-log --bench append_throughput` on a
+  committed tree, load average, commit, sync mode and appends/s for 1, 8, 64 writers each;
+  docs/log-append-bench/results.md with the command and the median.
+- Kind: measurement (OVERALL_TARGET: median at 64 writers >= 200,000 appends/s). No optimisation
+  unless the target is missed on a quiet machine, and then stop for discussion.
