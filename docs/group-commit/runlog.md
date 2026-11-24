@@ -123,3 +123,27 @@ likely part of the gap.
   2. E1 — one `write_all` per group instead of one per record (~32 syscalls → 1 per group, more
      only on rotation). Expected gain moderate. Risk: low.
   3. E3 — fewer allocations on the log thread (reuse the group Vec). Expected gain small.
+
+#### E2 — park/unpark only the synced group: KEEP (exp/gc-e2 @ 663d367)
+
+- Hypothesis: `notify_all` on one Condvar wakes all 64 writers into one mutex; parking each writer on
+  an atomic durable LSN and unparking only the synced group removes the stampede.
+- Change: `crates/log/src/group.rs`:
+  - each queued `Pending` carries its writer's `Thread`;
+  - `durable: AtomicU64` and `failed: AtomicBool` live outside the lock;
+  - the log thread traces Durable, stores durable (Release), then unparks the group;
+  - on failure it sets failed under the lock, drains the queue and unparks everyone;
+  - records are sealed in place (`&mut [Pending]`), with no clone.
+- Correctness:
+  - `cargo test -p facet-log`: 4 + 11 + 16 + 5 passed, including the 16-waiter failure test;
+  - locked AC-1 and AC-2 pass;
+  - clippy clean.
+- Measurement (load average 6.4 → 5.9):
+
+      changes_per_sec=121553 commits=607923 syncs=9518 writers=64 seconds=5.001 sync=fsync
+      changes_per_sec=125963 commits=630013 syncs=9867 writers=64 seconds=5.002 sync=fsync
+      changes_per_sec=121907 commits=609755 syncs=9546 writers=64 seconds=5.002 sync=fsync
+
+- Median **121,907** (+75% over 69,434). Commits per sync ≈ 63.9: groups now hold every writer.
+- Cycle ≈ 0.525 ms per group against a ~0.085 ms 4 KB fsync. The rest is per-record work on the
+  log thread (64 write_all syscalls) plus the wake-to-enqueue round trip. Next: E1 on top of E2.
