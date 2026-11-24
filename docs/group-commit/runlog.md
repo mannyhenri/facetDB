@@ -147,3 +147,52 @@ likely part of the gap.
 - Median **121,907** (+75% over 69,434). Commits per sync ≈ 63.9: groups now hold every writer.
 - Cycle ≈ 0.525 ms per group against a ~0.085 ms 4 KB fsync. The rest is per-record work on the
   log thread (64 write_all syscalls) plus the wake-to-enqueue round trip. Next: E1 on top of E2.
+
+#### E1 — one write_all per group: KEEP (exp/gc-e1 @ 5cca929, on top of E2)
+
+- Hypothesis: with full groups (~64 per sync), the 64 per-record `write_all` syscalls dominate the
+  ~0.525 ms cycle.
+- Change: `Segments::write_group` copies a group's records into one reused buffer and writes it
+  with one `write_all` per segment. A flush, then sync-old-and-rotate happens at a boundary; the
+  rotation rules are unchanged. `Segments::write` (LogWriter) is refactored onto the same
+  `fits` / `rotate` / `append_bytes` helpers.
+- Correctness:
+  - `cargo test -p facet-log`: 4 + 11 + 16 + 5 passed;
+  - locked AC-1 and AC-2 pass;
+  - log-segments AC-4 (rotation) passes;
+  - clippy clean.
+- Measurement (load average 6.8 → 8.0):
+
+      changes_per_sec=269984 commits=1350380 syncs=21164 writers=64 seconds=5.002 sync=fsync
+      changes_per_sec=265084 commits=1325831 syncs=20773 writers=64 seconds=5.002 sync=fsync
+      changes_per_sec=275076 commits=1376144 syncs=21558 writers=64 seconds=5.003 sync=fsync
+
+- Median **269,984** (+121% over E2's 121,907); ~63.8 commits per sync; cycle ≈ 0.236 ms.
+- TASK_TARGET met, so optimisation stops here. E3 (allocations) was not tried.
+
+#### Integration into ROOT
+
+- E2 and E1 were cherry-picked onto `feature/group-commit` as 1f59394 and 979ffee (their originals
+  are exp/gc-e2 663d367 and exp/gc-e1 5cca929).
+- Re-run in ROOT at 979ffee (clean tree, load average 8.3 → 8.0):
+
+      changes_per_sec=291515 commits=1457973 syncs=22825 writers=64 seconds=5.001 sync=fsync
+      changes_per_sec=314336 commits=1572132 syncs=24618 writers=64 seconds=5.001 sync=fsync
+      changes_per_sec=291862 commits=1459666 syncs=22860 writers=64 seconds=5.001 sync=fsync
+
+- Median **291,862** changes/s; ~63.9 commits per sync.
+- Full mode spot check (2 s): `changes_per_sec=2651 commits=5354 syncs=88 … sync=full`.
+- Locked AC-3, run alone: pass 1, fail 0 (15.8 s).
+- TESTS at 979ffee:
+  - locked AC-1 and AC-2 pass;
+  - log-segments AC-1..AC-4 pass;
+  - `cargo test --workspace` 122 passed, 0 failed;
+  - `./run_gates.sh 0` 20 PASS / 0 FAIL;
+  - clippy `-D warnings` exit 0.
+
+### T3 verdict — DONE
+
+Baseline 69,434 → final **291,862** changes/s (median of 3, Fsync, 64 writers, one orders row per
+commit). Kept: E2 (park/unpark the synced group) and E1 (one write per group). Not tried: E3. The
+experiment worktrees gc-e2 and gc-e1 were removed after integration; branches exp/gc-e2 and
+exp/gc-e1 were deleted (their commits live on as 1f59394 and 979ffee).
