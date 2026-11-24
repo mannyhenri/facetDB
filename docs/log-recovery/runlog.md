@@ -56,3 +56,53 @@ at, and the raw results.
     any segment) → `LogError::CorruptLog { segment, offset, lsn }` with lsn = the next expected LSN;
   - the record parser is shared with `read_segment` (no second parser).
 - Failing tests first: `crates/log/tests/recovery.rs` (inspect cases).
+- Red: `cargo test -p facet-log --test recovery` → `error[E0432]: unresolved imports
+  facet_log::inspect, facet_log::RecoveryReport` and `no variant named CorruptLog`.
+- Change:
+  - `crates/log/src/segment.rs`: the per-record parsing in `read_records` became
+    `pub(crate) fn decode_record(bytes, at)`, which bounds-checks the length before slicing and is
+    used by both `read_segment` and recovery. `HEADER_BYTES` is pub(crate).
+  - New `crates/log/src/recover.rs`:
+    - `RecoveryReport` and `TornTail` (pub fields, the names the locked tests use);
+    - `inspect` = `scan`;
+    - `segment_firsts` (only `<20 digits>.log`);
+    - `scan`: name = expected LSN, else CorruptLog at offset 0. Records must decode with the
+      next LSN. BadPayload → CorruptLog in any segment. Other damage → CorruptLog in an older
+      segment, a torn tail in the newest. An empty newest segment is a 0-byte tail; an empty
+      older segment → CorruptLog;
+    - `count_valid_after`, with candidates filtered on len and on an LSN in
+      (last, last + span/16 + 1] before any checksum.
+  - `LogError::CorruptLog { segment, offset, lsn }` with Display.
+- Green: `cargo test -p facet-log --test recovery` → 8 passed. The tests cover:
+  - a missing or empty directory and junk files;
+  - a clean multi-segment log;
+  - torn header / payload / checksum / out-of-sequence LSN / u32::MAX length / damage at offset 0
+    (39 dropped);
+  - an empty newest segment;
+  - holes (10 dropped);
+  - older checksum / older cut / older empty;
+  - a misnamed segment, a gap in the middle, a gap at the start;
+  - an undecodable record in an older and in the newest segment.
+  Every call checks that the directory is byte-identical afterwards.
+- First green attempt failed 2 tests:
+  - the dropped-record bound used the room left after each candidate, rejecting records near
+    EOF (33 counted instead of 39, 9 instead of 10);
+  - fixed to bound the LSN by the span after the damage.
+- Mutation check: disabling the BadPayload refusal fails
+  `an_undecodable_record_is_refused_in_any_segment`; with the code restored, 8 pass.
+
+### T1 verdict — DONE (bb2b323)
+
+TESTS at c22ff0a (clean tree):
+- fmt and clippy `-D warnings`: exit 0.
+- `cargo test --workspace`: 149 passed, 0 failed (141 + 8).
+- acceptance/log-segments AC-1..AC-4, group-commit AC-1/AC-2 and log-api AC-1..AC-3 pass.
+- `./run_gates.sh 0`: 20 PASS / 0 FAIL.
+- Locked log-recovery AC-1..AC-5 still fail, as expected before T2:
+  - AC-1, AC-3 and AC-4 now get past their inspect assertions and fail at `GroupCommitLog::open`
+    (ac-1:186, ac-3:155, ac-4:157);
+  - AC-2 fails because `recovery()` is missing;
+  - AC-5 fails on the reopen.
+
+Measurement: not applicable (T1 adds a read-only scan; the commit path is untouched). T4 owns the
+guard.
