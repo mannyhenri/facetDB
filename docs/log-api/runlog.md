@@ -111,3 +111,61 @@ regression. T5 re-measures after T3.
 - Decision (poisoned log): read_from still yields the records up to last_durable(). They are on
   disk, and last_durable() stops at the last successful sync, so nothing unsynced can be returned.
 - Failing tests first: the read_from section of `crates/log/tests/log_api.rs`.
+- Red: `cargo test -p facet-log --test log_api` → `error[E0599]: no method named read_from` and
+  `no variant named MissingRecord` (9 errors).
+- Change:
+  - `GroupCommitLog::read_from` (`group.rs:178-179`) takes S = `last_durable()` once and builds a
+    `ReadFrom` (new module `crates/log/src/read.rs`, exported as `facet_log::ReadFrom`) over the
+    log directory, which `GroupCommitLog` now keeps.
+  - `ReadFrom::new` (`read.rs:35`):
+    - lists the segments, keeping only those whose first LSN ≤ S (`:44`);
+    - starts at the last one whose first LSN ≤ max(from, 1) (`:51`).
+  - `ReadFrom::next` (`read.rs:78`):
+    - decodes one segment at a time, holding no lock the writers need;
+    - skips records below `from`;
+    - requires gapless LSNs (`:84`, `:93`; a gap or a missing segment yields
+      `LogError::MissingRecord`, new at `error.rs:30`);
+    - yields one Err and then ends (FusedIterator).
+  - Bounded reader: `read_segment_until` (`segment.rs:237`) stops after the record with LSN ≥ S
+    (`:270`), so a record still being written after S is never parsed. `read_segment` is
+    unchanged in behaviour (`read_records(path, None)`, which reads to EOF).
+  - `segment_path` (`segment.rs:225`) names segments for both rotation and reading.
+  - Poisoned log: read_from still yields the records ≤ last_durable() (documented on read_from).
+- Green: `cargo test -p facet-log` → 4 + 11 + 12 (log_api: 4 from T2, 8 new) + 16 + 5 passed. The
+  new tests cover:
+  - a fresh log;
+  - start points 0, 1, 2, and each later segment's first − 1 / first / first + 1;
+  - the last LSN, S + 1 and u64::MAX;
+  - 120 reads during 16 × 100 concurrent appends, each a gapless prefix with
+    `before ≤ end ≤ after`;
+  - an open iterator staying bounded while 40 appends complete;
+  - a failed log;
+  - a corrupt record (ChecksumMismatch, then end);
+  - a missing segment (MissingRecord in the middle and at the end);
+  - a torn tail beyond S.
+- False-pass audit:
+  - The first draft routed read_segment through the bounded reader with `upto = u64::MAX`, which
+    would stop early after a record whose LSN really is u64::MAX. It was changed to
+    `Option<Lsn>`, so `None` reads to EOF.
+  - Mutation check: with `read_segment_until` made unbounded, `a_torn_tail_beyond_last_durable_
+    is_not_parsed` FAILED (11 passed, 1 failed). The original was restored and passes.
+
+### T3 verdict — DONE (1e1caee)
+
+TESTS at a81eb49 (clean tree):
+- fmt and clippy `-D warnings`: exit 0.
+- `cargo test --workspace`: 135 passed, 0 failed (127 + 8).
+- Locked acceptance/log-api AC-1 and **AC-2 pass**. AC-3 still fails (T4), as expected.
+- acceptance/group-commit AC-1 and AC-2 pass; acceptance/log-segments AC-1..AC-4 pass.
+- `./run_gates.sh 0`: 20 PASS / 0 FAIL.
+
+Regression check (MEASURE at a81eb49). Load average 16.2 → 16.3; the 5-minute average stayed
+about 55 from unrelated load:
+
+    changes_per_sec=287655 commits=1438646 syncs=22525 writers=64 seconds=5.001 sync=fsync
+    changes_per_sec=282167 commits=1411222 syncs=22102 writers=64 seconds=5.001 sync=fsync
+    changes_per_sec=239714 commits=1198931 syncs=18815 writers=64 seconds=5.002 sync=fsync
+
+Median **282,167** changes/s, ≥ 200,000. T3 does not touch the commit path (it adds one `PathBuf`
+field to GroupCommitLog), so the drop from T2's 312,300 tracks the machine load. T5 re-measures on
+a quieter machine.
