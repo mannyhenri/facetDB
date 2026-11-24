@@ -60,3 +60,14 @@ TESTS at 56a8b69 (clean tree):
   T2–T4), as expected.
 
 Measurement: not applicable. T1 does not touch facet-log; T5 owns the throughput regression guard.
+
+### T2 start — append and last_durable (development)
+
+- Starting commit: 1c27e79. No TASK_TARGET; T5 re-measures throughput.
+- Requirements:
+  - `GroupCommitLog::append(&batch)` and `commit(&batch)` share one implementation, so they share
+    the LSN sequence and the durability rule;
+  - `last_durable()` is one Acquire load of the durable atomic: `Lsn(0)` on a fresh log, never
+    decreasing, never ahead of a sync (every non-zero value is an LSN traced `Durable`);
+  - after a failure it stays at the last successful sync.
+- Failing tests first: `crates/log/tests/log_api.rs`.
