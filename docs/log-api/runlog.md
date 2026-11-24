@@ -71,3 +71,29 @@ Measurement: not applicable. T1 does not touch facet-log; T5 owns the throughput
     decreasing, never ahead of a sync (every non-zero value is an LSN traced `Durable`);
   - after a failure it stays at the last successful sync.
 - Failing tests first: `crates/log/tests/log_api.rs`.
+- Red: `cargo test -p facet-log --test log_api` → `error[E0599]: no method named append /
+  last_durable found for GroupCommitLog` (12 errors).
+- Change (`crates/log/src/group.rs`):
+  - the former `commit` body is now `append`, and `commit` calls `self.append(batch)`;
+  - `last_durable()` is `Lsn(self.shared.durable.load(Ordering::Acquire))`.
+  - No change to the log thread or to the commit hot path.
+- Green: `cargo test -p facet-log` → 4 + 11 (group_commit) + 4 (log_api, new) + 16 + 5 passed.
+
+### T2 verdict — DONE (23303ad)
+
+TESTS at 8feb6a7 (clean tree):
+- fmt and clippy `-D warnings`: exit 0.
+- `cargo test --workspace`: 127 passed, 0 failed (123 + 4).
+- Locked acceptance/log-api AC-1: **pass**. AC-2 and AC-3 still fail (T3, T4), as expected.
+- acceptance/group-commit AC-1 and AC-2 pass; acceptance/log-segments AC-1..AC-4 pass.
+- `./run_gates.sh 0`: 20 PASS / 0 FAIL.
+
+Regression check (MEASURE at 8feb6a7; no TASK_TARGET). Load average 29.0 → 24.3: the 1- and
+5-minute averages (75, 51) show a recent burst of unrelated load, but this batch is consistent:
+
+    changes_per_sec=312300 commits=1561901 syncs=24441 writers=64 seconds=5.001 sync=fsync
+    changes_per_sec=317118 commits=1585964 syncs=24830 writers=64 seconds=5.001 sync=fsync
+    changes_per_sec=310992 commits=1555380 syncs=24344 writers=64 seconds=5.001 sync=fsync
+
+Median **312,300** changes/s (group-commit baseline 291,862); ~63.9 commits per sync. No
+regression. T5 re-measures after T3.
