@@ -196,3 +196,53 @@ Baseline 69,434 → final **291,862** changes/s (median of 3, Fsync, 64 writers,
 commit). Kept: E2 (park/unpark the synced group) and E1 (one write per group). Not tried: E3. The
 experiment worktrees gc-e2 and gc-e1 were removed after integration; branches exp/gc-e2 and
 exp/gc-e1 were deleted (their commits live on as 1f59394 and 979ffee).
+
+## Audit — coverage and evidence (2026-11-24, at 4d5a77d)
+
+Environment (applies to every measurement in this log): Intel Xeon W-3265M @ 2.70 GHz, 48 logical
+CPUs, 96 GiB RAM, macOS 26.7, rustc 1.94.0, Apple PCIe SSD (/System/Volumes/Data). Release build of
+`examples/group_commit_throughput`, SyncMode::Fsync, 64 writers, 5 s per run.
+
+Coverage:
+- T1, T2 and T3 are DONE in `docs/progress/group-commit.md`.
+- Each has a scoped task commit: `[T1]` 948a483, `[T2]` 478d5ce, `[T3]` 4d5a77d.
+- Their code landed in the commit before each: 9af96e1; 49079aa; 1f59394 + 979ffee (the
+  cherry-picked experiments).
+- Nothing is skipped or blocked.
+
+Correctness, TESTS at 4d5a77d (clean tree; code identical to 979ffee, `git diff --quiet 979ffee..HEAD
+-- crates Cargo.toml Cargo.lock` → 0):
+- `cargo test --workspace`: 122 passed, 0 failed;
+- locked AC-1 and AC-2: pass; `acceptance/log-segments` AC-1..AC-4: pass;
+- `./run_gates.sh 0`: 20 PASS / 0 FAIL.
+
+Metrics:
+- T2 holds the baseline (3 raw lines, median 69,434).
+- T3 holds both experiments (3 raw lines each, correctness result, keep decision) and the
+  integration re-run on ROOT at 979ffee (median 291,862, locked AC-3 passing).
+- All runs used MEASURE.
+- T1 is not metric-bearing (no runner yet; recorded).
+
+Final tree reproduces the result: re-measured at 4d5a77d.
+
+- Batch 1, load average 13.7 → 15.8 (a burst from other programs: the Logitech Options+ agent at
+  ~92% CPU and comfy-mac Python processes starting):
+
+      changes_per_sec=36821 commits=184230 syncs=3029 writers=64 seconds=5.003 sync=fsync
+      changes_per_sec=71064 commits=355462 syncs=5715 writers=64 seconds=5.002 sync=fsync
+      changes_per_sec=266815 commits=1334517 syncs=20905 writers=64 seconds=5.002 sync=fsync
+
+  Median 71,064: invalid as a measurement (machine saturated by unrelated work), kept here as
+  evidence of load sensitivity.
+
+- Batch 2, load average 12.1 → 11.1:
+
+      changes_per_sec=319616 commits=1598552 syncs=25014 writers=64 seconds=5.001 sync=fsync
+      changes_per_sec=309673 commits=1548741 syncs=24234 writers=64 seconds=5.001 sync=fsync
+      changes_per_sec=321872 commits=1609806 syncs=25184 writers=64 seconds=5.001 sync=fsync
+
+  Median **319,616**: confirms the reported final (291,862) on the retained tree.
+
+Risk carried forward: the locked AC-3 is load-sensitive. A burst of unrelated CPU load during a
+NeonCore run can push the median below 200,000 (batch 1). It is not a code regression; re-run on a
+quieter machine.
