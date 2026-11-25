@@ -147,3 +147,11 @@ state lives in `docs/progress/snapshot-property-test.md`.
   exits 0 in 483 s ("1 passed; 0 failed; 0 ignored; … 480.16s"). `sh -c 'cargo test --workspace
   2>&1'` exits 0 in 523 s, with 223 passed, 0 failed, 0 ignored. fmt OK; clippy -D warnings exit 0;
   build OK.
+- 2026-11-25: T2 gate committed as 5623a2f. On the clean tree (load 5.35, no orphan test binaries):
+  `./run_gates.sh 2` exit 0 in 630 s, "phase 2: PASS". `scripts/record_gate.sh 2` with four
+  decisions exit 0 in 599 s; it re-ran the gate ("phase 2: PASS (29 checks; cargo test: 223 passed,
+  0 failed)"), appended `### Phase 2` (1365 min) to PROGRESS.md and committed 49bd684 "Phase 2: gate
+  passed", which changes PROGRESS.md only (14 insertions). Then `./run_gates.sh 0` exit 0 in
+  1481 s, "phase 0: PASS", and `./run_gates.sh 1` exit 0 in 572 s, "phase 1: PASS". HEAD stayed
+  49bd684 with a clean tree; no orphans at the end. Each gate now takes about 10 minutes more,
+  because its `cargo test --workspace` runs the property test's 10,000 cases in debug.
