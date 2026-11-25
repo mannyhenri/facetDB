@@ -114,3 +114,10 @@ run; state lives in `docs/progress/single-writer-transactions.md`.
   Untested: crash atomicity of the catalogue write (temp + rename).
   Checks: fmt OK; clippy -D warnings exit 0; build OK; `sh -c 'cargo test --workspace 2>&1'` exit 0,
   210 passed, 0 failed (202 + 8 new); no database crate in `cargo tree`.
+- 2026-11-25: T2 evidence on committed e1070b8 (clean before and after; load 4.28 → 6.26; no
+  `facet-ac_` process before or after): the 50 earlier acceptance files exit 0; the 6
+  single-writer-transactions files exit 1, now failing to compile on the T3 API only (2× E0432
+  `TxnError`, 4× E0599 no `begin_write`/`begin_read`). `./run_gates.sh 0` exit 0 "phase 0: PASS";
+  `./run_gates.sh 1` exit 0 "phase 1: PASS" (full outputs kept, t2-suite/). Guard: delta-store
+  AC-4 best 440.4 ns (< 1,000 ns). Verdict: T2 DONE · baseline n/a · final 440.4 ns guard · task
+  target NOT APPLICABLE · commit e1070b8.
