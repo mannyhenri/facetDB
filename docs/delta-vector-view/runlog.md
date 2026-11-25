@@ -22,3 +22,11 @@ lives in `docs/progress/delta-vector-view.md`.
   clean. One task (T1). The locked tests were proven before locking: they fail to compile on
   6bb6ebf (no vector_search or VectorHits), pass against a scratch reference implementation, and
   15 broken copies each fail the criterion they target.
+- 2026-11-25: T1 start — DeltaStore::vector_search and VectorHits. Starting commit 794cfbb.
+  Development only (no TASK_TARGET; the brief sets no speed target, so no optimization). Acceptance:
+  locked AC-1 (newest vector per key in (W, S], squared L2, ties by key, deleted keys), AC-2 (k = 3,
+  0, 10, 1000, 5000 over 1,000 keys), AC-3 (range errors first, non-vector / past-the-schema /
+  nullable column and wrong-length query are errors, never panics). Plan: shared range check with
+  column_view, then the column checks, then column_view(w, s) for the flat ColumnData::Vector
+  array (no second cache); rank (distance by total_cmp, row index) where row index order is key
+  order, select the k smallest, read only their keys.
