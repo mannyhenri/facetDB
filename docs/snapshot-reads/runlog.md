@@ -78,7 +78,7 @@ lives in `docs/progress/snapshot-reads.md`.
 - 2026-11-25: T2 red. `crates/delta/src/shared.rs` with 8 unit tests and `todo!()` bodies;
   `sh -c 'cargo test -p facet-delta 2>&1'` → `test result: FAILED. 26 passed; 7 failed`. The 8th
   new test (Clone + Send + Sync) is a compile-time check and passed on the stub.
-- 2026-11-25: T2 green. `DeltaStore::apply` is split: `stage` (`crates/delta/src/store.rs:192`)
+- 2026-11-25: T2 green (line numbers in this entry are as of 5765437; T3 moved shared.rs lines, current ones are in the build summary). `DeltaStore::apply` is split: `stage` (`crates/delta/src/store.rs:192`)
   checks rows, deleted keys and duplicates; `validate` (`:186`) runs it without the LSN check and
   changes nothing. `SharedDelta` (`crates/delta/src/shared.rs:40`) holds the log, an
   `RwLock<DeltaStore>`, a writer mutex and the pin registry. `open` (`:55`) replays
@@ -109,3 +109,35 @@ lives in `docs/progress/snapshot-reads.md`.
   (column_view / vector_search use max(w, that point)), as locked AC-3 requires. Locked ACs it
   completes: AC-1..AC-5 (all need Snapshot to compile). Lock order: pins → delta (snapshot, trim);
   writer → delta (commit); readers take only the applied mutex, then the delta read lock.
+- 2026-11-25: T3 red. `crates/delta/src/shared/snapshot.rs` with 6 unit tests and `todo!()`
+  bodies (plus `get_above` delegating to the old get, ignoring its bound); `sh -c 'cargo test -p
+  facet-delta 2>&1'` → `test result: FAILED. 34 passed; 5 failed`. The 6th new test (Snapshot: Send)
+  is a compile-time check and passed on the stub.
+- 2026-11-25: T3 green. `SharedDelta` gains the applied LSN and a Condvar
+  (`crates/delta/src/shared.rs:57`); `commit`'s apply moved into `apply_logged` (`:104`), which
+  notifies waiting readers (`:110`). `snapshot()` (`crates/delta/src/shared/snapshot.rs:37`) takes
+  the pin lock (`:40`), S = last_durable() and the delta's trim point (`:42`), and counts the pin.
+  `get` (`:59`) waits until S is applied (`:88`, loop `:91`), then reads `get_above(key, trim point,
+  S)` (`:61`; `crates/delta/src/store.rs:225`, bound check `:231`); `column_view` (`:69`) and
+  `vector_search` use `max(w, trim point)` (`:71`). `Drop` (`:100`) decrements the pin and removes
+  it at 0. `DeltaStore::get` is now `get_above(key, Lsn::ZERO, at)` (same result: no version has
+  LSN 0). `cargo test -p facet-delta` → `39 passed; 0 failed`.
+- 2026-11-25: T3 unit-test mutants (scratch copy, `cargo test -p facet-delta --lib`): no-wait,
+  drop-noop, drop-removes-all, no-trim-point, view-ignores-trim-point, vector-ignores-trim-point,
+  s-off-by-one, get-at-latest and above-ignored each fail 1–5 tests. above-inclusive (`>=` for
+  `>`) first PASSED: no test had a pinned version exactly at the trim point. Added that case to
+  `a_snapshot_taken_after_a_trim_skips_what_the_base_now_holds` (trim(5) keeps @5 for S = 5; a
+  snapshot taken after reads NotInDelta); above-inclusive then fails (38 passed, 1 failed). 10/10.
+- 2026-11-25: T3 full check at 37b9ece: `cargo fmt --all --check` 0, `cargo clippy --workspace
+  --all-targets -- -D warnings` 0, `cargo build --workspace` 0, `cargo test --workspace` 0 → awk sum
+  194 passed, 0 failed (188 before + 6). No database crates; facet-delta depends on exactly
+  facet-core and facet-log.
+- 2026-11-25: T3 acceptance at cfae5bc (clean tree, `pgrep -fl 'facet-ac_'` empty; load 6.81 at
+  start, 7.37 at end): every `acceptance/*/*.test.mjs` file run one by one with NODE_TEST_CONTEXT
+  unset → 50/50 exit 0, fail 0, including snapshot-reads AC-1..AC-5. `./run_gates.sh 0` →
+  `phase 0: PASS`, `./run_gates.sh 1` → `phase 1: PASS` (full output kept, no FAIL lines).
+- 2026-11-25: Measure (regression guard only): delta-store AC-4 rounds 473.8 and 452.7 ns, best
+  452.7 ns at 1M entries (< 1,000 ns), after `get` gained the `above` bound check. Earlier in this
+  feature: 436.0 ns (T1), 417.3 ns (T2). No optimization experiments: none kept, none rejected.
+- 2026-11-25: T3 verdict: DONE · baseline n/a · final n/a · task target NOT APPLICABLE ·
+  commit 37b9ece · 0 remaining.
