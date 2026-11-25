@@ -141,3 +141,44 @@ lives in `docs/progress/snapshot-reads.md`.
   feature: 436.0 ns (T1), 417.3 ns (T2). No optimization experiments: none kept, none rejected.
 - 2026-11-25: T3 verdict: DONE · baseline n/a · final n/a · task target NOT APPLICABLE ·
   commit 37b9ece · 0 remaining.
+
+## Audit (Verify Coverage and Evidence, 2026-11-25)
+
+- Tasks: T1 DONE (8421cfc: store.rs, store/trim.rs), T2 DONE (5765437: lib.rs, shared.rs,
+  store.rs), T3 DONE (37b9ece: lib.rs, shared.rs, shared/snapshot.rs, store.rs). 3/3 done, 0
+  skipped, 0 blocked, 0 outstanding. They are the only commits since 1a32bf7 that touch `crates/`;
+  the other 8 are tests, load and docs. `git diff --stat 391d96a HEAD -- acceptance/` is empty.
+- TESTS at HEAD e9c272a (clean, `pgrep -fl 'facet-ac_'` empty, load 4.55 at start, 9.56 at end):
+  `cargo fmt --all --check` 0; `cargo clippy --workspace --all-targets -- -D warnings` 0;
+  `cargo test --workspace` 0 → awk sum 194 passed, 0 failed; every `acceptance/*/*.test.mjs` file
+  run one by one with NODE_TEST_CONTEXT unset → 50/50 exit 0, including snapshot-reads AC-1..AC-5;
+  `./run_gates.sh 0` → `phase 0: PASS`; `./run_gates.sh 1` → `phase 1: PASS` (full output kept in
+  the scratchpad, no FAIL lines).
+- Coverage walk (no coverage tool installed):
+  `store/trim.rs`: `:15` error → `refuses_w_above_the_last_applied_lsn_and_changes_nothing`; the
+  retain pass (`:26`), per-key reset, pointer loop (`:32`) and both arms of the keep test (`:35`) →
+  `keeps_exactly_what_the_rule_keeps_for_every_w_and_live_set` (oracle) and `spot_checks_of_the_rule`;
+  `:37` → `the_trim_point_never_moves_back_and_later_batches_apply_above_it`.
+  `store.rs:225` `get_above`: the bound arm (`:231`) → `a_snapshot_taken_after_a_trim_skips_what_the_base_now_holds`
+  (including a version exactly at the trim point); the key-mismatch arm → every NotInDelta read.
+  `shared.rs`: replay (`:71`–`:73`) → `open_replays_the_records_the_log_already_holds`; the
+  replay apply error (`:73`) → `open_refuses_a_log_whose_records_do_not_fit_the_schema`; validate
+  error (`:95`) → `a_refused_batch_never_reaches_the_log`; commit and apply_logged →
+  `commits_get_the_logs_lsns_whatever_the_batch_carries`, `concurrent_commits_are_serialised_in_lsn_order`;
+  both Display arms → `errors_describe_the_problem`; trim → `trim_without_live_snapshots_drops_everything_at_or_below_w`
+  and AC-3/AC-4. `shared/snapshot.rs`: `get`'s three arms (`:62`–`:64`), column_view, vector_search
+  → `s_is_the_last_durable_lsn_and_reads_ignore_later_commits`; the wait loop body (`:91`–`:95`) →
+  `a_read_waits_until_the_delta_has_applied_s`; Drop's decrement and remove arms (`:103`, `:105`) →
+  `pins_are_a_multiset_released_on_drop`, `a_panicking_reader_still_releases_its_pin`.
+  Not exercised (low): the pass-through log errors at `shared.rs:68` (open), `:71`/`:72` (read back)
+  and `:96` (append), since no test makes the disk fail; the poisoned-lock recovery in
+  `shared.rs:135`, `:139`, `:143` and `snapshot.rs:95` (the panic test holds no lock while panicking).
+  Unreachable: `shared.rs:108` `expect` (commit validates first, and the log's LSNs rise past the
+  delta's); Drop's `None` arm at `snapshot.rs:103` (a live snapshot's pin is always present).
+- Metrics: no metric-bearing task (no TASK_TARGET, no experiments to keep or revert). Regression
+  guard delta-store AC-4 (`node --test acceptance/delta-store/ac-4-point-read-1m.test.mjs`, 1,000,000
+  entries, 1,048,576 reads): 436.0 ns best at 3c9d6f5 (T1), 417.3 ns at f6f84a2 (T2), 452.7 ns at
+  cfae5bc (T3), and at e9c272a rounds 497.5 / 457.5 ns, best 457.5 ns. All below 1,000 ns, all on the
+  retained tree (37b9ece code; only docs after it).
+- Verdict: coverage complete; correctness PASS; no open bugs or blockers. Evidence gaps: the
+  untested I/O and poison paths above (low).
