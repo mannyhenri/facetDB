@@ -91,3 +91,14 @@ state lives in `docs/progress/snapshot-property-test.md`.
   and reports "0 ignored".
   Checks: fmt OK; clippy -D warnings exit 0; build OK; `sh -c 'cargo test --workspace 2>&1'` exit 0,
   222 passed, 0 failed, 1 ignored (the property test in debug); no database crate in `cargo tree`.
+- 2026-11-25: T1 evidence on committed c8a0605 (clean before and after; no `facet-ac_` process
+  before or after). Load was 4.45 at the start and 39.82 at the end; the property test and the
+  gates' builds drove it up. Every `acceptance/*/*.test.mjs` file was run on its own with
+  NODE_TEST_CONTEXT unset:
+  - 60 files exit 0: the 59 earlier ones plus the locked snapshot-property-test AC-1, whose run
+    printed "snapshot property: 10000 cases passed" and "1 passed; 0 failed; 0 ignored".
+  - The locked AC-3 exits 1 (2 failing tests), as expected before T2 records the Phase 2 gate.
+  `./run_gates.sh 0` exited 0 with "phase 0: PASS" and `./run_gates.sh 1` with "phase 1: PASS"
+  (full outputs kept in spt1-suite/). Guard: delta-store AC-4 best 452.3 ns (< 1,000 ns). Verdict:
+  T1 DONE · baseline n/a · final 10,000/10,000 cases, AC-4 452.3 ns · task target NOT APPLICABLE ·
+  commit c8a0605.
