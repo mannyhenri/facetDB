@@ -60,3 +60,36 @@ lives in `docs/progress/delta-vector-view.md`.
   No optimization experiments: none kept, none rejected.
 - 2026-11-25: T1 verdict: DONE · baseline n/a (no metric) · final n/a · task target NOT APPLICABLE ·
   commit c1e2272 · 0 remaining.
+
+## Audit (Verify Coverage and Evidence, 2026-11-25)
+
+- Tasks: T1 DONE (c1e2272, the only commit touching `crates/`: lib.rs, store.rs, store/column_view.rs,
+  store/vector_view.rs). 1/1 done, 0 skipped, 0 blocked, 0 outstanding. `git diff --stat 204100f HEAD
+  -- acceptance/` is empty: the locked files are unchanged.
+- TESTS at HEAD 80bb978 (clean, `pgrep -fl 'facet-ac_'` empty, load 5.08 at start, 18.94 at end
+  as other projects (comfy-mac python, logioptionsplus_updater) took the CPU): `cargo fmt --all
+  --check` 0; `cargo clippy --workspace --all-targets -- -D warnings` 0; `cargo test --workspace`
+  0 → awk sum 176 passed, 0 failed; every `acceptance/*/*.test.mjs` file run one by one with
+  NODE_TEST_CONTEXT unset → 45/45 exit 0; `./run_gates.sh 0` → `phase 0: PASS`;
+  `./run_gates.sh 1` → `phase 1: FAIL (1 of 22 checks failed)`. Only the last line was captured,
+  so the failing check is not identified. Re-run alone right after (load 14.64 → 6.36):
+  `./run_gates.sh 1` exit 0, 22/22 PASS, `phase 1: PASS`. Gate 1 checks only the Phase 1 log
+  crates plus the workspace commands, and the same run's acceptance sweep passed every log file.
+  The likely cause is a throughput check under load (log-append-bench AC-2 failed the same way
+  under load 56–75 during delta-store), but this is not confirmed.
+- Coverage walk of `crates/delta/src/store/vector_view.rs` (no coverage tool installed):
+  `:35` range errors → `refuses_bad_ranges_columns_and_queries_and_caches_nothing` (6,5) / (0,13)
+  and the range-before-column cases, AC-3; `:39` no such column → ColId(2), ColId(u32::MAX);
+  `:41` not a vector → ColId(pk); `:43` nullable → the nullable store cases; `:46` query length →
+  len 0, 1, 3; `:69`/`:70` k < len with k > 0 → `keeps_the_k_nearest_with_ties_in_key_order` k = 1..3
+  and AC-2 k = 3, 10; k = 0 → the same test and AC-2; k ≥ len → k = 4..6, usize::MAX, AC-2 k = 1000,
+  5000; `key_at` Int/Str/Bytes arms → `layouts()` in the unit tests. Not reachable: the error arm
+  of `:53` (check_range passed on the same `&self`), `:56` and `:96` `unreachable!` (Schema rules them out).
+  Cache sharing → `searches_the_cached_column_view`; empty-range-and-refusal caching → the refusal test.
+- Metrics: no metric-bearing task (no TASK_TARGET, no optimization, no experiments to keep or
+  revert). Regression guard delta-store AC-4 (`node --test acceptance/delta-store/ac-4-point-read-1m.test.mjs`,
+  1,000,000 entries, 1,048,576 reads, best of 2 rounds): 433.1 ns best at beb0bf9 (load ~4–5; that
+  run recorded only the best round). At 80bb978: rounds 507.3 and 527.1 ns, best 507.3 ns. All
+  < 1,000 ns. Both runs were on the retained tree: c1e2272 code, with only docs after it.
+- Verdict: coverage complete; correctness PASS (gate 1 PASS on re-run; one unidentified,
+  load-coincident gate-1 check failure recorded as an open evidence gap).
