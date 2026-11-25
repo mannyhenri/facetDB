@@ -39,3 +39,37 @@ in `docs/progress/delta-store.md`.
   (R7) a rejected batch changes nothing, including the last applied LSN; (R8) Int, Str and Bytes
   keys, key in any column; (R9) names pinned by the locked tests: facet_delta::{DeltaStore,
   DeltaRead}, DeltaRead::{Found, Deleted, NotInDelta}, DeltaStore::new(Schema).
+
+### T1 DeltaStore — red, then green
+
+- Unit tests written in `crates/delta/src/store.rs` (tests module) against a stubbed apply
+  (`Ok(())`, stores nothing) and get (`NotInDelta`): `cargo test -p facet-delta` →
+  `test result: FAILED. 3 passed; 4 failed` (failed: reads_the_newest_version_at_or_below_s_for_every_key_type,
+  rejects_malformed_batches_and_changes_nothing, a_read_returns_a_reference_into_the_store,
+  an_empty_batch_advances_the_last_lsn).
+- First implementation borrowed the caller's key in the seek bound (`Key<'a>(Cow<'a, Value>)`
+  relying on map covariance): rejected by the compiler (`lifetime may not live long enough`,
+  store.rs get): the range iterator ties the returned row's lifetime to the borrowed key. Rejected
+  alternative: a `Borrow<dyn Trait>` composite-key lookup (about 40 lines). Kept: the bound owns a
+  copy of the key (`get`, store.rs:149), free for Int keys, one allocation for Str/Bytes.
+- Real implementation: `cargo test -p facet-delta` → `test result: ok. 7 passed; 0 failed`.
+  Tests are set-based over every key type (Int, Str, Bytes; exhaustive DataType match) × key in
+  column 0 and 1: a 17-row (key, S) → expected table (store.rs:239) and a 15-case malformed-batch
+  table with the exact DeltaError per case (store.rs:325).
+- Full check at 2cdfa2a/10ed9a9: fmt 0, clippy 0, build 0, `cargo test --workspace` 162/0, no
+  database crates. Acceptance at 10ed9a9 (load 10.1 → 75.1 during the run): delta-store AC-1..AC-3
+  pass; AC-4 public-API part passes (best 515.4 ns per read), bench part fails (no bench until T2,
+  expected). Regression: `acceptance/cargo-workspace/ac-1-scaffold-runs.test.mjs` failed,
+  "crates/delta/src/lib.rs needs a unit test" (line 4 of its output): T1 had removed the
+  `crate_builds` placeholder. Fixed at 7ce4e59 by restoring it. log-append-bench AC-2 and the gates
+  also failed in that run (load average 61-75 from unrelated processes plus an orphan, below).
+- Orphan found: the linear-scan mutant from proving AC-4 left its test binary
+  (`facet-ac_4_point_read_1m-*/.../ac_4_point_read_1m-*`) running at 100% CPU after the harness's
+  15-minute spawnSync timeout killed cargo but not cargo's child. Killed (pid 5220). Harness note
+  for the record (locked, not editable): a pathologically slow AC-4 implementation leaks that
+  process.
+- Rerun at 7ce4e59 (clean tree, load 35.6 → 7.0): 38 of 39 acceptance files pass; the only failure
+  is delta-store AC-4's bench part (T2). AC-4 public-API part best 636.7 ns per read under load.
+  `./run_gates.sh 0` PASS, `./run_gates.sh 1` PASS (cargo test 163 passed, 0 failed).
+- Verdict: T1 DONE. Baseline for T2: AC-4 public-API timing 515-637 ns per read at load 10-75
+  (regression check only; T1 has no target).
