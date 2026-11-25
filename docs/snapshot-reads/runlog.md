@@ -101,3 +101,11 @@ lives in `docs/progress/snapshot-reads.md`.
   417.3 and 421.0 ns, best 417.3 ns. No metric, no experiments.
 - 2026-11-25: T2 verdict: DONE · baseline n/a · final n/a · task target NOT APPLICABLE ·
   commit 5765437 · 1 remaining.
+- 2026-11-25: T3 start — Snapshot and SnapshotRead. Starting commit 2a9427b. Development only (no
+  TASK_TARGET). Requirements: snapshot() takes S = last_durable() and registers a pin (multiset),
+  released in Drop, also when a reader panics; Snapshot is not Clone; get / column_view /
+  vector_search at S lock the delta per read and first wait (Condvar) until the delta has applied S;
+  the snapshot records the delta's trim point when taken and ignores versions at or below it
+  (column_view / vector_search use max(w, that point)), as locked AC-3 requires. Locked ACs it
+  completes: AC-1..AC-5 (all need Snapshot to compile). Lock order: pins → delta (snapshot, trim);
+  writer → delta (commit); readers take only the applied mutex, then the delta read lock.
