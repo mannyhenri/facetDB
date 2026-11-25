@@ -75,3 +75,42 @@ run; state lives in `docs/progress/single-writer-transactions.md`.
   scratchpad, t1-suite/). Regression guard: delta-store AC-4 best 451.8 ns (< 1,000 ns; snapshot-reads
   ended at 457.5 ns). Verdict: T1 DONE · baseline n/a · final 451.8 ns guard · task target NOT
   APPLICABLE · commit 0c5fe6c.
+- 2026-11-25: T2 start — Database::open, catalogue, replay, last_durable. Starting commit 86761aa.
+  Development only (no TASK_TARGET). Requirements: refuse an empty list or a duplicate name
+  before touching the directory; on first open write the catalogue atomically (temp file, sync,
+  rename, directory sync) before the log exists; on later opens compare the whole list (names,
+  order, every column's name, type, nullability, the key column) against the stored catalogue and
+  refuse a difference, a damaged catalogue, or a log with no catalogue, changing no file; open one
+  log (`<dir>/log/`), one DeltaStore per table, replay every record from LSN 1: a Commit applies
+  each table batch at its LSN (tables it does not touch get an empty batch, so every delta's last
+  applied LSN is the commit's and a read at S never meets SnapshotNotApplied); a plain ChangeBatch
+  record, an unknown table id or a batch the delta refuses is a typed DbError.
+  `Database::last_durable()`. Locked ACs needing it: AC-6 (with T3's transactions), reopen halves
+  of AC-1 and AC-3. Plan: `crates/engine/src/catalogue.rs` (encoding + CRC32C, write, check) and
+  `crates/engine/src/database.rs` (DbError, Database::open, replay); everything multi-table stays
+  in facet-engine, so facet-delta and SharedDelta are untouched.
+- 2026-11-25: T2 build. `crates/engine/src/catalogue.rs`: binary encoding of the list (magic,
+  per table name, key column, columns with name, type tag (+ vector dim) and nullable byte) with a
+  trailing CRC32C; `check` (read only) → Missing / Same / Different / Damaged; `write` = temp file,
+  sync_data, rename, directory sync. `crates/engine/src/database.rs`: `DbError` (NoTables,
+  DuplicateTable, CatalogueTooLarge, CatalogueMismatch, CatalogueDamaged, CatalogueMissing, Io,
+  Log, PlainBatch, UnknownTableId, Replay), `Database::open` (list checks → catalogue → log in
+  `<dir>/log/` → replay via `read_records_from(Lsn(1))`), `apply_commit` (each table batch at the
+  commit LSN, an empty batch for every untouched table), `last_durable`. Multi-table state lives in
+  facet-engine; facet-delta is unchanged. `tables` and `deltas` carry `expect(dead_code)` until T3
+  reads them.
+  Decision: a plain-batch refusal happens after `GroupCommitLog::open`, which may already have cut
+  a torn tail (recovery). Every refusal decided before the log opens (list, catalogue) changes no
+  file.
+  Tests: 3 catalogue unit tests (exact layout; each of 11 single differences changes the
+  encoding; check tells the four states apart and writes nothing) and 5 database unit tests
+  (empty/duplicate refused with the directory untouched; first open writes catalogue + log only and
+  reopens; mismatch, damaged and missing catalogue refused with every file byte-identical; replay of
+  three commits across two tables at the right LSNs, untouched tables advanced; plain batch, unknown
+  table id, a refused row and a table twice in one commit refused with typed errors). 12 broken
+  copies, each killed: no empty check, no duplicate check, mismatch accepted, damaged read as
+  different, catalogue rewritten when a log exists, plain batch skipped, untouched tables not
+  advanced, unknown table skipped, no nullable byte, no key column, no dimension, no table name.
+  Untested: crash atomicity of the catalogue write (temp + rename).
+  Checks: fmt OK; clippy -D warnings exit 0; build OK; `sh -c 'cargo test --workspace 2>&1'` exit 0,
+  210 passed, 0 failed (202 + 8 new); no database crate in `cargo tree`.
