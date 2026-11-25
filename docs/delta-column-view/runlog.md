@@ -71,3 +71,32 @@ lives in `docs/progress/delta-column-view.md`.
   the W check, which is at `column_view.rs:56`; fixed in the build summary.
 - Verdict T1: DONE. Baseline: no column_view (locked AC-1..AC-3 failing). Final: AC-1..AC-3 pass,
   no regression. Task target: not applicable. No optimization experiments (no metric).
+
+## Audit (coverage and evidence)
+
+- Tasks: T1 DONE (docs/progress/delta-column-view.md:9), one scoped task commit cb3234b
+  (crates/delta/src/lib.rs, crates/delta/src/store.rs, crates/delta/src/store/column_view.rs and
+  this feature's three docs). Other commits on the branch: 2371358 (locked tests), 3f6b30f (load
+  docs), fb82eb0 (evidence and citation fix, docs only). `git diff 2371358 HEAD -- acceptance` is
+  empty.
+- TESTS re-run at HEAD fb82eb0 (docs-only change since cb3234b), clean tree, start load
+  { 6.54 7.04 7.19 }, no leftover `facet-ac_` processes: fmt exit 0; clippy -D warnings exit 0;
+  build exit 0; `cargo test --workspace` exit 0, awk sum 169 passed 0 failed; 41/42 acceptance files
+  exit 0, including delta-column-view AC-1, AC-2, AC-3 (`ℹ pass 1 ℹ fail 0` each);
+  `./run_gates.sh 0` exit 0 `phase 0: PASS`; `./run_gates.sh 1` exit 0 `phase 1: PASS`; end load
+  { 38.54 55.94 36.72 }.
+- The one red file: `acceptance/delta-store/ac-4-point-read-1m.test.mjs exit 1 ℹ pass 0 ℹ fail 2`.
+  Its failure output was not captured. During that run the load average rose from ~7 to 19-56;
+  `ps` showed other projects' processes (comfy-mac Python workers, logioptionsplus_updater at
+  95% CPU). Re-run alone at HEAD right after, with load { 36.33 55.19 36.57 }: exit 0,
+  `ac-4 round 1: 485.6 ns`, `round 2: 463.0 ns`, `best: 463.0 ns per point read`,
+  `ℹ pass 2 ℹ fail 0`. It also passed at cb3234b in the T1 run (load 6.4). T1 did not change
+  `get`, `apply` or `crates/delta/benches/point_read.rs`. The cause of the failed run is not
+  established; the coincident machine load is the likely one.
+- Metrics: none. T1 has no metric, so there is no baseline/final measurement to compare. The
+  structural record (one ColumnBatch for 2,000 and 3,077 rows) is in the T1 entries above.
+- Review observations (not bugs, no change made): `build_view` walks every stored version per
+  cache miss (crates/delta/src/store/column_view.rs:51), O(total versions) even for a narrow
+  range; acceptable with no metric, and a candidate if the column layout's read path ever needs
+  it. The cache is unbounded (crates/delta/src/store.rs:118) until the Delta trim feature, as
+  scoped.
