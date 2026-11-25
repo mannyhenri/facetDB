@@ -166,3 +166,10 @@ run; state lives in `docs/progress/single-writer-transactions.md`.
   of S, which cannot differ while the writer holds the slot (no other commit can land).
   Checks: fmt OK; clippy -D warnings exit 0; build OK; `sh -c 'cargo test --workspace 2>&1'`
   exit 0, 216 passed, 0 failed (210 + 6 new); no database crate in `cargo tree`.
+- 2026-11-25: T3 evidence on committed 8a7e7a5 (clean before and after; load 4.15 → 5.37; no
+  `facet-ac_` process before or after): all 56 `acceptance/*/*.test.mjs` files exit 0, run one by
+  one with NODE_TEST_CONTEXT unset — the 50 of earlier features and the 6 locked
+  single-writer-transactions files (AC-1 … AC-6). `./run_gates.sh 0` exit 0 "phase 0: PASS";
+  `./run_gates.sh 1` exit 0 "phase 1: PASS" (full outputs kept, t3-suite/). Guard: delta-store
+  AC-4 best 417.5 ns (< 1,000 ns). Verdict: T3 DONE · baseline n/a · final 417.5 ns guard · task
+  target NOT APPLICABLE · commit 8a7e7a5. All three tasks DONE.
