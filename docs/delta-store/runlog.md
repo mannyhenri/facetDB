@@ -118,3 +118,36 @@ Command per run, each with a fresh CRITERION_HOME:
   read.
 - `./run_gates.sh 0` PASS, `./run_gates.sh 1` PASS (cargo test 163 passed, 0 failed).
 - Verdict: T2 DONE. Baseline 326.9 ns (first measurement), final 326.9 ns, TASK_TARGET MET.
+
+## Verify Coverage and Evidence (audit at e487a9e)
+
+- Tasks: T1 DONE, T2 DONE (2/2); none skipped, blocked or outstanding.
+- Commits: one `[Tn] … — develop and optimize` commit per task (T1 28b8f97, T2 e487a9e). Those two
+  hold STATE and RUNLOG only; the code is in the commits before each: T1 2cdfa2a (store.rs, lib.rs)
+  and 7ce4e59 (restores `crate_builds`), T2 26f009a (bench, Cargo.toml, Cargo.lock, run-log start).
+  Every commit touches only crates/delta, Cargo.lock or the feature's docs.
+- TESTS at e487a9e, clean tree (load 7.4 → 10.1): fmt 0, clippy 0, build 0,
+  `cargo test --workspace` 163 passed 0 failed (awk sum); all 39 `acceptance/*/*.test.mjs` files
+  pass one by one; `./run_gates.sh 0` PASS, `./run_gates.sh 1` PASS (163/0). Locked AC-4: bench
+  332.0 ns per read (mean 339,954 ns / 1,024), public-API best 490.9 ns per read.
+- Final tree = measured tree: `git diff --stat 26f009a e487a9e` lists only docs/delta-store/runlog.md,
+  docs/progress/delta-store.md and todos/delta-store/build-summary.md; no crates/, Cargo.toml or
+  Cargo.lock change since the three runs. No experiment worktrees were made.
+- Raw criterion output for the three T2 runs (console lines, kept here because the per-run
+  CRITERION_HOME directories were removed). Criterion prints its slope estimate, which differs
+  slightly from the mean used as the metric:
+
+  | Run | Printed time [low est high] per 1,024 reads | Outliers | Mean (metric) per read |
+  |---|---|---|---|
+  | 1 | [337.77 µs 339.36 µs 341.24 µs] | 3 of 100 | 329.3 ns |
+  | 2 | [338.53 µs 339.26 µs 339.86 µs] | 0 of 100 | 326.8 ns |
+  | 3 | [333.43 µs 335.81 µs 337.86 µs] | 1 of 100 | 326.9 ns |
+
+- Metric-bearing task T2: baseline and final are the same 3-run measurement (326.9 ns median,
+  MEASURE as contracted, machine identity and load recorded, correctness green, no experiments to
+  keep or revert). T1 has no metric.
+- Evidence observation (not a defect): the bench re-reads the same 1,024 keys every iteration, so
+  their tree paths stay in CPU cache; the locked public-API timing reads 1,048,576 keys drawn over
+  all 1M entries and is consistently slower (469-637 ns across four runs, load 5-75). Both are
+  under 1,000 ns; the colder figure is the more conservative claim for a point read at 1M entries.
+- Issues: none open.
