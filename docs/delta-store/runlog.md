@@ -73,3 +73,12 @@ in `docs/progress/delta-store.md`.
   `./run_gates.sh 0` PASS, `./run_gates.sh 1` PASS (cargo test 163 passed, 0 failed).
 - Verdict: T1 DONE. Baseline for T2: AC-4 public-API timing 515-637 ns per read at load 10-75
   (regression check only; T1 has no target).
+
+### T2 point_read benchmark — start
+
+- Starting commit 28b8f97, load average { 7.21 12.09 21.28 }.
+- Kind: development, then optimization only if the 3-run median misses the target.
+  TASK_TARGET: < 1,000 ns per read (criterion mean of delta_point_read/entries/1000000 / Elements),
+  the same as OVERALL_TARGET.
+- Acceptance: locked AC-4, both parts (public-API timing already passes after T1; the bench part
+  fails now: "benchmark source missing: crates/delta/benches/point_read.rs").

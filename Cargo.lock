@@ -305,6 +305,7 @@ dependencies = [
 name = "facet-delta"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "facet-core",
  "facet-log",
  "proptest",
