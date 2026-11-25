@@ -102,3 +102,42 @@ Experiment journal for the `delta-trim` feature. Appended across every task and 
   PASS" (full outputs kept in dt2-suite/). Guard: delta-store AC-4 best 439.4 ns (< 1,000 ns).
   Verdict: T2 DONE · baseline n/a · final 439.4 ns guard · task target NOT APPLICABLE · commit
   047f357. Both tasks are DONE.
+
+## Audit (Verify Coverage and Evidence)
+
+- 2026-11-25: Tasks: T1 DONE (c242e55) and T2 DONE (047f357), so 2/2, each with one scoped
+  `[Tn] … — develop and optimize` commit. Evidence, progress and build-summary commits are separate
+  (6b4d074, aaf96ae, 9f2b750). No task was skipped or blocked.
+- TESTS re-run on 9f2b750, which only adds `todos/delta-trim/build-summary.md`; `git diff --stat
+  047f357 HEAD -- crates acceptance` is empty. `cargo fmt --all --check` exit 0; `cargo clippy
+  --workspace --all-targets -- -D warnings` exit 0; `sh -c 'cargo test --workspace 2>&1'` exit 0,
+  222 passed and 0 failed (summed with awk). All 59 `acceptance/*/*.test.mjs` files exit 0, each run
+  on its own with NODE_TEST_CONTEXT unset (the 56 earlier ones and delta-trim AC-1 … AC-3).
+  `./run_gates.sh 0` exited 0 with "phase 0: PASS" and `./run_gates.sh 1` with "phase 1: PASS"
+  (full outputs kept in dv-suite/). The tree was clean before and after, and no `facet-ac_` process
+  was left.
+- Metric: no task is metric-bearing (no TASK_TARGET; the brief forbids speed claims). The guard,
+  the delta-store AC-4 best in ns at 1M entries (limit 1,000): T1 441.5 → T2 439.4 → audit 454.6.
+  Each was taken by the locked test's own sampler on a committed tree with no `facet-ac_` process
+  running. No optimization experiments were run, so nothing was kept or reverted.
+- Coverage walk (each new function and branch → the test that reaches it):
+  - `register_layout` and its UnknownTable refusal: watermark tests and AC-1.
+  - `advance_watermark`: UnknownLayout, Backwards and PastDurable (`refused_advances_change_nothing`,
+    AC-1); the apply wait (`an_advance_and_a_reader_wait_for_a_durable_commit_to_be_applied`); P
+    with and without a pin (`the_oldest_open_snapshot_holds_the_trim_point`, AC-1, AC-3); the
+    per-table minimum (`each_table_trims_to_its_own_lowest_layout_watermark`).
+  - `delta_versions` and `trim_point`, including None for an unknown table: the refusals test and
+    AC-1.
+  - T1 eviction: `a_trim_evicts_the_cached_views_that_start_below_the_trim_point` and the snapshot
+    test.
+  - Gaps, recorded in the build summary: `Display for WatermarkError`
+    (`crates/engine/src/watermark.rs:33`) is untested. The view clamp (`crates/engine/src/txn.rs:83`,
+    `:98`) behaves the same as no clamp once T1 evicts the views. The `expect` after the trim
+    (`watermark.rs:111`) is unreachable, because the apply wait comes first.
+  - Two broken copies are caught only by a hang (no last-durable check; commit without
+    `notify_all`); one is equivalent (pins lock released before the trim).
+- Citations: every `file:line` in the build summary and this run log re-checked with `sed -n`
+  against the code, which is unchanged since the last code commit 047f357.
+- Build summary: `todos/delta-trim/build-summary.md` (9f2b750), listing every decision taken on the
+  person's behalf, including that trimmed keys read as absent until merged base-plus-delta reads
+  exist.
