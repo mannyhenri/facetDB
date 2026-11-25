@@ -66,3 +66,12 @@ run; state lives in `docs/progress/single-writer-transactions.md`.
   exit 0 (after naming `Kept<T>` for type_complexity); `cargo build --workspace` OK;
   `sh -c 'cargo test --workspace 2>&1'` exit 0, 202 passed, 0 failed (194 + 8 new);
   `cargo tree --workspace -e normal,dev` has no database crate.
+- 2026-11-25: T1 evidence on committed 0c5fe6c (clean before and after; load 5.66 → 6.56; no
+  `facet-ac_` process before or after): every `acceptance/*/*.test.mjs` file run on its own with
+  NODE_TEST_CONTEXT unset — the 50 files of earlier features exit 0; the 6
+  single-writer-transactions files exit 1, still failing to compile (E0432, no
+  facet_engine::Database/DbError/TxnError), as expected before T2/T3. `./run_gates.sh 0` exit 0
+  "phase 0: PASS"; `./run_gates.sh 1` exit 0 "phase 1: PASS" (full outputs kept in the session
+  scratchpad, t1-suite/). Regression guard: delta-store AC-4 best 451.8 ns (< 1,000 ns; snapshot-reads
+  ended at 457.5 ns). Verdict: T1 DONE · baseline n/a · final 451.8 ns guard · task target NOT
+  APPLICABLE · commit 0c5fe6c.
