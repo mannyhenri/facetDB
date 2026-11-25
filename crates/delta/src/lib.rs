@@ -2,7 +2,7 @@
 
 mod store;
 
-pub use store::{DeltaError, DeltaRead, DeltaStore};
+pub use store::{ColumnView, DeltaError, DeltaRead, DeltaStore};
 
 #[cfg(test)]
 mod tests {

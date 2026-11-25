@@ -4,12 +4,19 @@
 //! key sit together, newest first, and a read at snapshot S seeks to (key, S) and takes the first
 //! entry it lands on, provided that entry still belongs to the key. A delete is a version too (a
 //! tombstone), so a read can tell "deleted at or before S" from "not in the delta at all".
+//!
+//! [`DeltaStore::column_view`] (in the `column_view` submodule) turns the changes in a range of
+//! LSNs into one column batch for the column layout and caches it per range.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::{Arc, Mutex};
 
 use facet_core::{cmp_values, ChangeBatch, Lsn, Row, RowError, Schema, Value};
+
+mod column_view;
+pub use column_view::ColumnView;
 
 /// A primary-key value ordered by [`cmp_values`], the one total order on values.
 #[derive(Clone, Debug)]
@@ -54,7 +61,8 @@ pub enum DeltaRead<'a> {
     NotInDelta,
 }
 
-/// Why [`DeltaStore::apply`] rejected a batch. A rejected batch changes nothing.
+/// Why [`DeltaStore::apply`] rejected a batch (a rejected batch changes nothing), or why
+/// [`DeltaStore::column_view`] refused a range (a refused range caches nothing).
 #[derive(Clone, Debug, PartialEq)]
 pub enum DeltaError {
     /// The batch's LSN is not above the last applied one (every LSN is above [`Lsn::ZERO`]).
@@ -65,6 +73,11 @@ pub enum DeltaError {
     InvalidRow(RowError),
     /// A deleted key is not a value of the primary-key type.
     InvalidDeleteKey(Value),
+    /// A column view was asked for (W, S] with W above S.
+    RangeReversed { w: Lsn, s: Lsn },
+    /// A column view was asked for a snapshot S above the last applied LSN, whose changes the
+    /// store may not have yet.
+    SnapshotNotApplied { s: Lsn, last: Lsn },
 }
 
 impl fmt::Display for DeltaError {
@@ -80,6 +93,14 @@ impl fmt::Display for DeltaError {
             DeltaError::InvalidDeleteKey(k) => {
                 write!(f, "deleted key {k:?} does not fit the primary-key type")
             }
+            DeltaError::RangeReversed { w, s } => {
+                write!(f, "range ({}, {}] is reversed: W is above S", w.0, s.0)
+            }
+            DeltaError::SnapshotNotApplied { s, last } => write!(
+                f,
+                "snapshot {} is above the last applied LSN {}",
+                s.0, last.0
+            ),
         }
     }
 }
@@ -92,6 +113,9 @@ pub struct DeltaStore {
     versions: BTreeMap<(Key, Reverse<Lsn>), Version>,
     /// The LSN of the last applied batch; [`Lsn::ZERO`] before the first.
     last: Lsn,
+    /// Column views by (W, S). Only ranges with S <= `last` get in, and later batches all have
+    /// LSNs above `last`, so a cached view never goes stale. Unbounded until delta trim.
+    views: Mutex<BTreeMap<(Lsn, Lsn), Arc<ColumnView>>>,
 }
 
 impl DeltaStore {
@@ -101,6 +125,7 @@ impl DeltaStore {
             schema,
             versions: BTreeMap::new(),
             last: Lsn::ZERO,
+            views: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -169,7 +194,7 @@ mod tests {
 
     /// Every primary-key type: the exhaustive match breaks the build when a type is added, so the
     /// table below has to be extended.
-    fn key_types() -> Vec<DataType> {
+    pub(super) fn key_types() -> Vec<DataType> {
         let all = [
             DataType::Int,
             DataType::Float,
@@ -186,7 +211,7 @@ mod tests {
     }
 
     /// The `i`-th key of type `t`; keys of one type sort in `i` order.
-    fn key(t: DataType, i: u8) -> Value {
+    pub(super) fn key(t: DataType, i: u8) -> Value {
         match t {
             DataType::Int => Value::Int(i as i64),
             DataType::Str => Value::Str(format!("k{i:03}")),
@@ -196,19 +221,24 @@ mod tests {
     }
 
     /// A table whose key of type `t` sits in column `pk` (0 or 1), next to a Str payload column.
-    fn schema(t: DataType, pk: u32) -> Schema {
+    pub(super) fn schema(t: DataType, pk: u32) -> Schema {
         let mut cols = vec![Column::new("v", DataType::Str, false)];
         cols.insert(pk as usize, Column::new("k", t, false));
         Schema::new(cols, ColId(pk)).unwrap()
     }
 
-    fn row(t: DataType, pk: u32, i: u8, v: &str) -> Row {
+    pub(super) fn row(t: DataType, pk: u32, i: u8, v: &str) -> Row {
         let mut values = vec![Value::Str(v.into())];
         values.insert(pk as usize, key(t, i));
         Row::new(values)
     }
 
-    fn batch(lsn: u64, inserts: Vec<Row>, updates: Vec<Row>, deletes: Vec<Value>) -> ChangeBatch {
+    pub(super) fn batch(
+        lsn: u64,
+        inserts: Vec<Row>,
+        updates: Vec<Row>,
+        deletes: Vec<Value>,
+    ) -> ChangeBatch {
         let mut b = ChangeBatch::new(Lsn(lsn));
         b.inserts = inserts;
         b.updates = updates;
@@ -217,7 +247,7 @@ mod tests {
     }
 
     /// Every key type in both key positions.
-    fn layouts() -> Vec<(DataType, u32)> {
+    pub(super) fn layouts() -> Vec<(DataType, u32)> {
         key_types()
             .into_iter()
             .flat_map(|t| [(t, 0), (t, 1)])
@@ -489,6 +519,16 @@ mod tests {
             })
             .to_string(),
             DeltaError::InvalidDeleteKey(Value::Null).to_string(),
+            DeltaError::RangeReversed {
+                w: Lsn(21),
+                s: Lsn(20),
+            }
+            .to_string(),
+            DeltaError::SnapshotNotApplied {
+                s: Lsn(30),
+                last: Lsn(25),
+            }
+            .to_string(),
         ];
         assert_eq!(
             shown,
@@ -497,6 +537,8 @@ mod tests {
                 "batch changes key Int(2) more than once",
                 "invalid row: row has 0 values, schema has 2 columns",
                 "deleted key Null does not fit the primary-key type",
+                "range (21, 20] is reversed: W is above S",
+                "snapshot 30 is above the last applied LSN 25",
             ]
         );
     }
