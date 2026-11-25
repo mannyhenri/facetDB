@@ -31,3 +31,63 @@ state lives in `docs/progress/snapshot-property-test.md`.
   (no snapshot_property target, no Phase 2 record), and in a scratch clone they pass against a
   correct stand-in and fail 6 (AC-1) and 7 (AC-3) broken variants. `./run_gates.sh 2` exits 2 today
   ("phase 2 gate is not defined yet").
+- 2026-11-25: T1 start — the property test. Starting commit 281f2b7. Development only (no
+  TASK_TARGET). Locked AC-1. Requirements:
+  - `crates/engine/tests/snapshot_property.rs` holds exactly one `#[test]`, which runs a
+    `TestRunner` with `cases: 10_000` set explicitly, so PROPTEST_CASES (read only by the default
+    config) cannot lower it. It has no failure persistence (no files written into the repo) and
+    prints the summary line once it passes.
+  - Per case: a fresh Database (SyncMode::Fsync, its own temp directory) over p(k Int pk, v Int,
+    e Vector dim 2) and q(k Str pk, x Float nullable); up to 40 operations over keys 0..8 / "k0".."k7".
+  - Operations: begin a reader (held across commits); read through a reader (get of every key,
+    column_view at w = 0 and at a random w ≤ S, vector_search on p with a random query and k);
+    drop a reader; begin the writer; insert / update / delete, including refusals (duplicate, missing,
+    mistyped row) that must change nothing; read every key through the writer; read views through the
+    writer; commit; roll back.
+  - Oracle: plain records of committed transactions (LSN, per-key state after the commit), replayed
+    up to S. A commit with a net change must get LSN = previous + 1; one without writes nothing and
+    returns S.
+  - Vector distances use the same f32 expression as the engine, `Σ (a − q)²` in dimension order, with
+    ties broken by key order. Components come from a small finite set, so ties happen and NaN never
+    does.
+  - Proof: at least 3 broken engine copies must fail it.
+  A failure on the real engine stops the run for discussion.
+- 2026-11-25: T1 build. `crates/engine/Cargo.toml` gains `[dev-dependencies] proptest.workspace =
+  true`. `crates/engine/tests/snapshot_property.rs`:
+  - One #[test] runs a `TestRunner` with `cases: 10_000` and `failure_persistence: None`, over
+    `vec(op(), 0..=40)`. It prints "snapshot property: 10000 cases passed".
+  - Operations: BeginRead, Read, DropReader, BeginWrite, Insert, Update, Delete, InsertBadRow,
+    WriterRead, Commit and Rollback. An operation that does not apply (no reader, writer already
+    open, no writer) is skipped.
+  - The oracle (`Oracle`: a Vec of `Committed { lsn, changes: (table, key, state after) }`) replays
+    commits with LSN ≤ S into BTreeMaps keyed by its own key order.
+  - Reader reads: get of all 16 keys, column_view of p and q at w = 0 and w = S·w_quarter/4, and
+    vector_search on p (keys, and distances compared bitwise). Every open reader re-reads its
+    snapshot at the end of the case.
+  - Writer: after every write, get of all keys against the snapshot plus its pending writes;
+    refusals must be DuplicateKey, KeyNotFound or BadRow and change nothing. Commit checks LSN =
+    previous + 1, or S with no record when nothing changed net, and last_durable; a rollback must
+    leave last_durable alone.
+  Run 1 (real engine, release, PROPTEST_CASES unset): `cargo test -p facet-engine --release --test
+  snapshot_property -- --nocapture` exit 0 in 461 s; "snapshot property: 10000 cases passed";
+  "test result: ok. 1 passed; 0 failed; 0 ignored; … finished in 458.78s".
+  Broken engine copies (scratch copy, same command): all 6 killed, each at the first operation
+  that exposes it, with the shrunk sequence printed:
+  - reader at the latest LSN (13 s): "at the end: reader at S = 0: get(p, Int(0)) = Some(…), oracle
+    None";
+  - no read-your-own-writes (4 s): "step 1 (Insert(P, 0, 0)): writer at S = 0: get(p, Int(0)) =
+    None, expected Some(…)";
+  - a dropped writer still commits (commit on Drop, 5 s): "step 2 (Rollback): a rollback changed
+    last_durable to Lsn(1)";
+  - column view at the latest applied LSN (8 s): "step 4 (Read …): column_view(p, 0) = ([Row(…)],
+    []), oracle ([], [])";
+  - vector-search ties in reverse key order (26 s): "step 5 (WriterRead … k: 1): vector_search = ([(Int(1), 4.0)], []),
+    oracle ([(Int(0), 4.0)], [])";
+  - an empty commit that logs a record (4 s): "step 1 (Commit): a commit with no change returned
+    Lsn(1), expected its S 0".
+  Decision: the test carries `#[cfg_attr(debug_assertions, ignore = "10,000 cases: run in release")]`.
+  `cargo test --workspace` (debug, and every run_gates check) would otherwise spend about 8
+  minutes more on every run. The release run, which AC-1 and the phase 2 gate use, is not ignored
+  and reports "0 ignored".
+  Checks: fmt OK; clippy -D warnings exit 0; build OK; `sh -c 'cargo test --workspace 2>&1'` exit 0,
+  222 passed, 0 failed, 1 ignored (the property test in debug); no database crate in `cargo tree`.

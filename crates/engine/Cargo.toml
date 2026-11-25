@@ -9,3 +9,6 @@ facet-log.workspace = true
 facet-delta.workspace = true
 facet-layouts.workspace = true
 facet-planner.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

@@ -320,6 +320,7 @@ dependencies = [
  "facet-layouts",
  "facet-log",
  "facet-planner",
+ "proptest",
 ]
 
 [[package]]
