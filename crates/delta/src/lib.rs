@@ -3,7 +3,7 @@
 mod shared;
 mod store;
 
-pub use shared::{CommitError, SharedDelta};
+pub use shared::{CommitError, SharedDelta, Snapshot, SnapshotRead};
 pub use store::{ColumnView, DeltaError, DeltaRead, DeltaStore, VectorHits};
 
 #[cfg(test)]

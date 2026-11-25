@@ -7,12 +7,17 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{
+    Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
+};
 
 use facet_core::{ChangeBatch, Lsn, Schema};
 use facet_log::{CommitOptions, GroupCommitLog, LogError};
 
 use crate::{DeltaError, DeltaStore};
+
+mod snapshot;
+pub use snapshot::{Snapshot, SnapshotRead};
 
 /// Why [`SharedDelta::open`] or [`SharedDelta::commit`] failed.
 #[derive(Debug)]
@@ -48,6 +53,9 @@ struct Inner {
     writer: Mutex<()>,
     /// Live snapshots by S, with a count per S.
     pins: Mutex<BTreeMap<Lsn, usize>>,
+    /// The delta's last applied LSN, for readers waiting until their S is applied.
+    applied: Mutex<Lsn>,
+    applied_changed: Condvar,
 }
 
 impl SharedDelta {
@@ -59,9 +67,11 @@ impl SharedDelta {
     ) -> Result<SharedDelta, CommitError> {
         let log = GroupCommitLog::open(dir, options).map_err(CommitError::Log)?;
         let mut delta = DeltaStore::new(schema);
+        let mut applied = Lsn::ZERO;
         for batch in log.read_from(Lsn(1)).map_err(CommitError::Log)? {
             let batch = batch.map_err(CommitError::Log)?;
             delta.apply(&batch).map_err(CommitError::Delta)?;
+            applied = batch.lsn;
         }
         Ok(SharedDelta {
             inner: Arc::new(Inner {
@@ -69,6 +79,8 @@ impl SharedDelta {
                 delta: RwLock::new(delta),
                 writer: Mutex::new(()),
                 pins: Mutex::new(BTreeMap::new()),
+                applied: Mutex::new(applied),
+                applied_changed: Condvar::new(),
             }),
         })
     }
@@ -84,11 +96,18 @@ impl SharedDelta {
         let lsn = self.inner.log.append(batch).map_err(CommitError::Log)?;
         let mut logged = batch.clone();
         logged.lsn = lsn;
+        self.apply_logged(&logged);
+        Ok(lsn)
+    }
+
+    /// Applies a batch the log has just made durable, then wakes readers waiting for its LSN.
+    fn apply_logged(&self, logged: &ChangeBatch) {
         // The batch passed validate, and the log's LSNs rise past every replayed or applied one.
         write(&self.inner.delta)
-            .apply(&logged)
+            .apply(logged)
             .expect("a validated batch at the log's next LSN applies");
-        Ok(lsn)
+        *lock(&self.inner.applied) = logged.lsn;
+        self.inner.applied_changed.notify_all();
     }
 
     /// The log's last durable LSN.
@@ -136,9 +155,9 @@ mod tests {
     use facet_log::SyncMode;
 
     /// A fresh, not-yet-existing directory under the system temp dir, removed on drop.
-    struct TempDir(PathBuf);
+    pub(super) struct TempDir(pub(super) PathBuf);
     impl TempDir {
-        fn new(tag: &str) -> TempDir {
+        pub(super) fn new(tag: &str) -> TempDir {
             let nanos = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
@@ -167,7 +186,7 @@ mod tests {
     }
 
     /// Plain fsync: these tests commit hundreds of batches and measure nothing.
-    fn options() -> CommitOptions {
+    pub(super) fn options() -> CommitOptions {
         CommitOptions {
             sync: SyncMode::Fsync,
             ..CommitOptions::default()

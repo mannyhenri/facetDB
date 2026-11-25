@@ -217,11 +217,19 @@ impl DeltaStore {
     /// The newest version of `key` at or below snapshot `at`, without copying its row. The seek
     /// bound owns a copy of `key` (one allocation for a Str or Bytes key, none for an Int key).
     pub fn get(&self, key: &Value, at: Lsn) -> DeltaRead<'_> {
+        self.get_above(key, Lsn::ZERO, at)
+    }
+
+    /// The newest version of `key` in (`above`, `at`]: [`DeltaRead::NotInDelta`] when the newest
+    /// version at or below `at` is at or below `above` too, which the base layout then answers.
+    pub(crate) fn get_above(&self, key: &Value, above: Lsn, at: Lsn) -> DeltaRead<'_> {
         // Versions of one key run newest first, so the first entry at or after (key, at) is the
         // newest with LSN <= at, unless the key has none and the seek ran into the next key.
         let bound = (Key(key.clone()), Reverse(at));
         match self.versions.range(bound..).next() {
-            Some(((found, _), version)) if cmp_values(&found.0, key) == Ordering::Equal => {
+            Some(((found, Reverse(lsn)), version))
+                if *lsn > above && cmp_values(&found.0, key) == Ordering::Equal =>
+            {
                 match version {
                     Version::Row(row) => DeltaRead::Found(row),
                     Version::Tombstone => DeltaRead::Deleted,
