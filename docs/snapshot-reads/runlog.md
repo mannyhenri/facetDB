@@ -66,3 +66,12 @@ lives in `docs/progress/snapshot-reads.md`.
   436.0 ns (< 1,000 ns). No metric, no experiments.
 - 2026-11-25: T1 verdict: DONE · baseline n/a · final n/a · task target NOT APPLICABLE ·
   commit 8421cfc · 2 remaining.
+- 2026-11-25: T2 start — SharedDelta (open with replay, commit, last_durable, versions, trim) and
+  CommitError. Starting commit 3e63948. Development only (no TASK_TARGET). Requirements: a
+  cloneable Send + Sync handle over one GroupCommitLog and one RwLock<DeltaStore>; open replays
+  read_from(Lsn(1)) into the delta; commit checks the batch with the delta's own rules (LSN aside)
+  before appending, appends (the log assigns the LSN, batch.lsn ignored), then applies under that
+  LSN, with commits serialised; trim passes the live pins (the registry is added here, filled by
+  T3's snapshots). Locked ACs it serves: AC-1, AC-4, AC-5 through SharedDelta (they also need T3's
+  Snapshot to compile). Plan: split DeltaStore::apply into a validating step shared with
+  commit; crates/delta/src/shared.rs with unit tests in the TempDir style of crates/log/tests.
