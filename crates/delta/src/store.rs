@@ -171,6 +171,25 @@ impl DeltaStore {
                 last: self.last,
             });
         }
+        let staged = self.stage(batch)?;
+        let lsn = Reverse(batch.lsn);
+        self.versions.extend(
+            staged
+                .into_iter()
+                .map(|(key, version)| ((Key(key), lsn), version)),
+        );
+        self.last = batch.lsn;
+        Ok(())
+    }
+
+    /// Checks `batch` as [`DeltaStore::apply`] would, except for its LSN, and changes nothing.
+    pub(crate) fn validate(&self, batch: &ChangeBatch) -> Result<(), DeltaError> {
+        self.stage(batch).map(|_| ())
+    }
+
+    /// The batch's versions keyed by primary key, sorted, after checking every row and deleted
+    /// key against the schema and that no key appears twice.
+    fn stage(&self, batch: &ChangeBatch) -> Result<Vec<(Value, Version)>, DeltaError> {
         let pk = self.schema.primary_key().index();
         let key_column = &self.schema.columns()[pk];
         let mut staged =
@@ -192,14 +211,7 @@ impl DeltaStore {
         {
             return Err(DeltaError::DuplicateKey(pair[0].0.clone()));
         }
-        let lsn = Reverse(batch.lsn);
-        self.versions.extend(
-            staged
-                .into_iter()
-                .map(|(key, version)| ((Key(key), lsn), version)),
-        );
-        self.last = batch.lsn;
-        Ok(())
+        Ok(staged)
     }
 
     /// The newest version of `key` at or below snapshot `at`, without copying its row. The seek
