@@ -102,3 +102,48 @@ state lives in `docs/progress/snapshot-property-test.md`.
   (full outputs kept in spt1-suite/). Guard: delta-store AC-4 best 452.3 ns (< 1,000 ns). Verdict:
   T1 DONE · baseline n/a · final 10,000/10,000 cases, AC-4 452.3 ns · task target NOT APPLICABLE ·
   commit c8a0605.
+- 2026-11-25: T2 start — close Phase 2. Starting commit 8621944. Locked AC-2 (`./run_gates.sh 2`
+  exit 0) and AC-3 (Phase 2 recorded in PROGRESS.md by the "Phase 2: gate passed" commit). Steps:
+  add the phase 2 line to run_gates.sh and commit; run `./run_gates.sh 2` on the clean tree, keeping
+  its full output; run `scripts/record_gate.sh 2` with the decisions that differ from the spec; run
+  gates 0 and 1 again. Found: `scripts/run-gates.test.mjs:248` asserts that phases 2-7 are not
+  defined, and the README says "phases 2-7 today". The Phase 1 gate commit (db6680d) updated both in
+  the same commit as its run_gates.sh line, so this commit follows it: phase 2 tests in
+  scripts/run-gates.test.mjs, matching Phase 1's (exactly the Phase 2 dirs; a missing dir fails),
+  "phases 3-7", and a Phase 2 entry under "Defined gates" in the README. This goes beyond the focus
+  text "change run_gates.sh only to add the phase 2 line": the rest keeps the script's own tests and
+  docs true. No acceptance/ or PROGRESS.md edit.
+- 2026-11-25: T2 BLOCKED — the gate cannot be recorded as planned.
+  - `scripts/record_gate.sh 2` runs `./run_gates.sh 2` itself (scripts/record_gate.sh:77) and
+    records nothing unless it exits 0 (:81-83).
+  - The planned phase 2 line lists `snapshot-property-test`, whose locked
+    `ac-3-phase-2-recorded.test.mjs` passes only after the Phase 2 gate has been recorded and
+    committed.
+  - So `./run_gates.sh 2` fails on AC-3 until the record exists, and the record can only be made by
+    a passing `./run_gates.sh 2`. That is a deadlock, built into the scope and the tests (my design
+    in the scope round), not an engine bug.
+  - Nothing was committed. Working tree: the run_gates.sh line, README and script-test updates
+    (`node --test scripts/run-gates.test.mjs`: 20/20 pass; a copy of the line without
+    snapshot-property-test fails 2).
+  Options put to the person:
+  - (1) List the six other Phase 2 dirs and not snapshot-property-test. Remove the debug-only
+    `ignore` from the property test, so the gate's shared `cargo test --workspace` check runs it.
+    Every gate's cargo test step then takes several minutes more (a debug build, not yet measured).
+  - (2) The same list without snapshot-property-test, and keep the property test release-only.
+    Gate 2 then does not run the property test; AC-1 is still checked by NeonCore.
+  - (3) The person unlocks and moves AC-3 to an acceptance directory outside the phase 2 list
+    (for example acceptance/phase-2-record), so the planned line stays as it is.
+  In options (1) and (2), AC-2's expected text, which lists snapshot-property-test among the gate's
+  dirs, no longer matches word for word; the AC-2 command still decides.
+- 2026-11-25: T2 resumed with the person's choice: "Gate runs it in debug". The phase 2 line lists
+  delta-store, delta-column-view, delta-vector-view, snapshot-reads, single-writer-transactions and
+  delta-trim. The property test loses its debug-only `ignore`, so every gate's `cargo test
+  --workspace` runs its 10,000 cases. The README's Phase 2 entry says why snapshot-property-test is
+  not listed. scripts/run-gates.test.mjs: PHASE2_DIRS holds the six dirs; the "exactly the Phase 2
+  dirs" test also plants a failing snapshot-property-test dir; the missing-dir test drops
+  delta-trim; phases 3-7 stay undefined. `node --test scripts/run-gates.test.mjs`: 20 pass, 0 fail.
+  With snapshot-property-test put back in the line, 2 fail.
+  Measured: the property test in debug, `cargo test -p facet-engine --test snapshot_property`,
+  exits 0 in 483 s ("1 passed; 0 failed; 0 ignored; … 480.16s"). `sh -c 'cargo test --workspace
+  2>&1'` exits 0 in 523 s, with 223 passed, 0 failed, 0 ignored. fmt OK; clippy -D warnings exit 0;
+  build OK.

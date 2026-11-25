@@ -22,6 +22,10 @@ const PHASE0_DIRS = [
   'progress-tracking',
 ];
 const PHASE1_DIRS = ['log-segments', 'group-commit', 'log-api', 'log-recovery', 'log-append-bench'];
+const PHASE2_DIRS = [
+  'delta-store', 'delta-column-view', 'delta-vector-view', 'snapshot-reads',
+  'single-writer-transactions', 'delta-trim',
+];
 // Checks in a default fixture: the shared ones plus one acceptance file per Phase 0 directory.
 const DEFAULT_CHECKS = 5 + PHASE0_DIRS.length;
 const SHARED = [
@@ -243,12 +247,44 @@ test('phase 1 fails when one of its acceptance dirs is missing', () => {
   } finally { fx.cleanup(); }
 });
 
+// --- phase 2 -----------------------------------------------------------------------------------
+
+test('phase 2 runs the shared checks, then exactly the Phase 2 acceptance dirs', () => {
+  // Phase 0 and 1 dirs, and snapshot-property-test (its AC-3 needs the recorded gate), exist too
+  // with a failing file, so running any of them would fail the gate.
+  const others = [...PHASE0_DIRS, ...PHASE1_DIRS, 'snapshot-property-test'];
+  const fx = fixture({
+    dirs: [...others, ...PHASE2_DIRS],
+    files: Object.fromEntries(others.map((d) => [d, { 'ac-1-ok.test.mjs': FAILING }])),
+  });
+  try {
+    const r = run(fx, ['2']);
+    assert.equal(r.status, 0, ctx(r));
+    assert.equal(r.last, 'phase 2: PASS');
+    assert.equal(r.checks.length, 5 + PHASE2_DIRS.length, ctx(r));
+    for (const [, re] of SHARED) assert.match(lineFor(r, re, re.source), /^PASS /);
+    for (const d of PHASE2_DIRS) assert.match(lineFor(r, fileLine(d, 'ac-1-ok.test.mjs'), d), /^PASS /);
+    for (const d of others) assert.ok(!r.all.includes(`acceptance/${d}/`), `phase 2 must not run ${d}${ctx(r)}`);
+    assert.deepEqual(r.cargoCalls, SHARED.map(([a]) => a));
+  } finally { fx.cleanup(); }
+});
+
+test('phase 2 fails when one of its acceptance dirs is missing', () => {
+  const fx = fixture({ dirs: PHASE2_DIRS, files: { 'delta-trim': null } });
+  try {
+    const r = run(fx, ['2']);
+    assert.equal(r.status, 1, ctx(r));
+    assert.match(lineFor(r, /^(PASS|FAIL) .*acceptance\/delta-trim/, 'delta-trim'), /^FAIL /);
+    assert.equal(r.last, `phase 2: FAIL (1 of ${5 + PHASE2_DIRS.length} checks failed)`);
+  } finally { fx.cleanup(); }
+});
+
 // --- exit 2: undefined phases, prerequisites, usage --------------------------------------------
 
-test('phases 2-7 are not defined yet: exit 2 with the message, no cargo call', () => {
+test('phases 3-7 are not defined yet: exit 2 with the message, no cargo call', () => {
   const fx = fixture();
   try {
-    for (let n = 2; n <= 7; n++) {
+    for (let n = 3; n <= 7; n++) {
       const r = run(fx, [String(n)]);
       assert.equal(r.status, 2, `phase ${n}${ctx(r)}`);
       assert.match(r.all, new RegExp(`phase ${n} gate is not defined yet`));

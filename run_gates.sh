@@ -23,6 +23,7 @@ esac
 case $phase in
   0) acceptance_dirs="cargo-workspace core-data-types invariant-checkers benchmark-data-generator progress-tracking" ;;
   1) acceptance_dirs="log-segments group-commit log-api log-recovery log-append-bench" ;;
+  2) acceptance_dirs="delta-store delta-column-view delta-vector-view snapshot-reads single-writer-transactions delta-trim" ;;
   *)
     echo "phase $phase gate is not defined yet" >&2
     exit 2

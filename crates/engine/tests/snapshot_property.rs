@@ -554,11 +554,9 @@ fn run_case(ops: &[Op]) -> Result<(), TestCaseError> {
     Ok(())
 }
 
-/// 10,000 cases take several minutes (each opens a Database, whose catalogue write is synced), so
-/// debug builds (`cargo test --workspace`) skip it; the release run is the one that counts
-/// (`cargo test -p facet-engine --release --test snapshot_property`, run by the phase 2 gate).
+/// 10,000 cases take several minutes, because each opens a Database whose catalogue write is
+/// synced. The test runs in every `cargo test --workspace`, so the phase gates run it.
 #[test]
-#[cfg_attr(debug_assertions, ignore = "10,000 cases: run in release")]
 fn snapshot_reads_equal_a_replay_of_the_committed_changes() {
     let config = Config {
         cases: CASES,
