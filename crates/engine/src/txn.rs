@@ -66,14 +66,7 @@ impl<'a> Pin<'a> {
 
     /// Blocks until every commit up to S is applied to the deltas.
     fn wait_until_applied(&self) {
-        let mut applied = lock(&self.db.applied);
-        while *applied < self.s {
-            applied = self
-                .db
-                .applied_changed
-                .wait(applied)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
+        self.db.wait_until_applied(self.s);
     }
 
     fn table(&self, name: &str) -> Result<usize, TxnError> {
@@ -84,8 +77,10 @@ impl<'a> Pin<'a> {
 
     fn column_view(&self, table: &str, w: Lsn) -> Result<Arc<ColumnView>, TxnError> {
         let t = self.table(table)?;
-        read(&self.db.deltas)[t]
-            .column_view(w, self.s)
+        let deltas = read(&self.db.deltas);
+        // Versions at or below the table's trim point are in the base, not the delta.
+        deltas[t]
+            .column_view(w.max(deltas[t].trimmed()), self.s)
             .map_err(TxnError::Delta)
     }
 
@@ -98,8 +93,9 @@ impl<'a> Pin<'a> {
         k: usize,
     ) -> Result<VectorHits, TxnError> {
         let t = self.table(table)?;
-        read(&self.db.deltas)[t]
-            .vector_search(w, self.s, col, query, k)
+        let deltas = read(&self.db.deltas);
+        deltas[t]
+            .vector_search(w.max(deltas[t].trimmed()), self.s, col, query, k)
             .map_err(TxnError::Delta)
     }
 }
@@ -122,6 +118,12 @@ pub struct ReadTxn<'a> {
 }
 
 impl ReadTxn<'_> {
+    /// The snapshot LSN, for tests.
+    #[cfg(test)]
+    pub(crate) fn lsn(&self) -> Lsn {
+        self.pin.s
+    }
+
     /// The row with primary key `key` in `table` at the snapshot, or `None`.
     pub fn get(&self, table: &str, key: &Value) -> Result<Option<Row>, TxnError> {
         let t = self.pin.table(table)?;

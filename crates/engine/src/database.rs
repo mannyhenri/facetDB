@@ -15,6 +15,7 @@ use facet_delta::{DeltaError, DeltaRead, DeltaStore};
 use facet_log::{CommitOptions, GroupCommitLog, LogError, Record};
 
 use crate::catalogue::{self, Stored};
+use crate::watermark::Layout;
 
 /// The log's directory inside the database directory.
 const LOG_DIR: &str = "log";
@@ -107,6 +108,8 @@ pub struct Database {
     /// The last LSN applied to every delta; readers wait for it to reach their S.
     pub(crate) applied: Mutex<Lsn>,
     pub(crate) applied_changed: Condvar,
+    /// The registered layouts, by [`crate::LayoutId`].
+    pub(crate) layouts: Mutex<Vec<Layout>>,
 }
 
 impl Database {
@@ -160,12 +163,24 @@ impl Database {
             pins: Mutex::new(BTreeMap::new()),
             applied: Mutex::new(applied),
             applied_changed: Condvar::new(),
+            layouts: Mutex::new(Vec::new()),
         })
     }
 
     /// The highest LSN on disk: every commit acknowledged so far is at or below it.
     pub fn last_durable(&self) -> Lsn {
         self.log.last_durable()
+    }
+
+    /// Blocks until every commit up to `lsn` is applied to the deltas.
+    pub(crate) fn wait_until_applied(&self, lsn: Lsn) {
+        let mut applied = lock(&self.applied);
+        while *applied < lsn {
+            applied = self
+                .applied_changed
+                .wait(applied)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
 
     /// The position of the table called `name`.

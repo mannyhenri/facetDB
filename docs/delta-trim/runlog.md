@@ -57,3 +57,41 @@ Experiment journal for the `delta-trim` feature. Appended across every task and 
   PASS" and `./run_gates.sh 1` exited 0 with "phase 1: PASS" (full outputs kept in dt1-suite/).
   Guard: delta-store AC-4 best 441.5 ns (< 1,000 ns). Verdict: T1 DONE · baseline n/a · final
   441.5 ns guard · task target NOT APPLICABLE · commit c242e55.
+- 2026-11-25: T2 start — watermark registry and trim in facet-engine. Starting commit 6b4d074.
+  Development only (no TASK_TARGET). Requirements: `LayoutId` (Clone), `WatermarkError`
+  (UnknownTable, UnknownLayout, Backwards, PastDurable); `register_layout(&str)` at Lsn(0);
+  `advance_watermark(LayoutId, Lsn)` refuses an unknown id, a backwards move or one past
+  `last_durable()`, changing nothing, else records it and, before returning, trims the layout's table
+  to P = min(the table's lowest watermark, oldest pinned S), with `DeltaStore::trim(P, &[])`. A table
+  with no layout is never touched. `delta_versions` / `trim_point` (None for an unknown table).
+  Transaction `column_view` / `vector_search` read from max(w, trim point). Locked ACs: AC-1, AC-2,
+  AC-3. Design: `crates/engine/src/watermark.rs`; lock order layouts → pins → deltas (no other
+  path takes them the other way round). Advances are serialised by the layouts lock. A watermark
+  can be durable but not yet applied (a commit between its log write and its apply), so before
+  trimming, advance waits until the deltas have applied the table's lowest watermark, while it holds
+  no pins lock. Then P is computed and the delta trimmed with the pins lock held, so no transaction
+  can pin an S below P in between.
+- 2026-11-25: T2 build. `crates/engine/src/watermark.rs`: `LayoutId(usize)` (Copy), `WatermarkError`
+  (UnknownTable, UnknownLayout, Backwards, PastDurable), `register_layout`, `advance_watermark`,
+  `delta_versions`, `trim_point`; `Database` gains `layouts` and `wait_until_applied(lsn)` (shared
+  with `Pin`); transaction `column_view` / `vector_search` read from max(w, trim point). Lock order
+  layouts → (wait for apply, no lock held) → pins → deltas write.
+  Locked acceptance on the working tree: all 3 delta-trim files exit 0.
+  Tests: 5 unit tests (each table trims to its own lowest watermark, a table without layout is
+  untouched, a later layout at 0 holds the point; the oldest open snapshot holds the point, then
+  the next oldest, and an open writer never holds it below a watermark; refusals (Backwards,
+  PastDurable, UnknownLayout, UnknownTable) change nothing; readers coming and going under 300
+  commits + lagging advances never see the trim point pass their snapshot; a commit stopped between
+  its log write and its apply, by holding a delta read guard, makes an advance to its LSN and a new
+  reader wait until it applies). The last one also closes single-writer-transactions' gap: the
+  commit's `notify_all` waking a reader that began mid-commit is now tested.
+  Broken copies (11): killed by assertion — pins ignored; newest pin; advancing layout's watermark
+  only; layouts of all tables; trimming every table; no backwards check; no apply wait. Killed by a
+  hang (test timeout) — no last-durable check (the advance then waits forever for an LSN that is
+  never applied); commit without `notify_all`. Survived, equivalent — releasing the pins lock
+  before the trim: a new pin's S = last_durable() ≥ every watermark ≥ P, so no pin can land below P;
+  the lock is kept as the brief asks. Not separately tested, behaviour-equivalent after T1 — the
+  view clamp to max(w, trim point): T1 already evicts views below the trim point and a rebuilt view
+  holds the same rows; the clamp only keeps (0, S] keys out of the cache.
+  Checks: fmt OK; clippy -D warnings exit 0; build OK; `sh -c 'cargo test --workspace 2>&1'` exit 0,
+  222 passed, 0 failed (217 + 5 new); no database crate in `cargo tree`.
