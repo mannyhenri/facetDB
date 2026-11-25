@@ -37,3 +37,32 @@ lives in `docs/progress/snapshot-reads.md`.
   Plan: child module crates/delta/src/store/trim.rs; one BTreeMap::retain pass in (key, LSN desc)
   order with the live S sorted descending and a per-key pointer; unit tests against a brute-force
   oracle written from the rule.
+- 2026-11-25: T1 red. `crates/delta/src/store/trim.rs` with 4 unit tests and `todo!()` bodies;
+  `sh -c 'cargo test -p facet-delta 2>&1'` → `test result: FAILED. 21 passed; 4 failed` (the 4 trim
+  tests panicked at the stubs; every older delta test passed).
+- 2026-11-25: T1 green. `trim` (`crates/delta/src/store/trim.rs:14`) refuses w above the last
+  applied LSN (`:15`, `DeltaError::TrimAboveApplied`, `crates/delta/src/store.rs:93`), then one
+  `BTreeMap::retain` pass (`:26`) in (key, LSN desc) order with the live S sorted descending: a
+  version is the newest at or below every still-waiting S ≥ its LSN (`:32`), and it survives if its
+  LSN is above w or it satisfied some S (`:35`). Versions above w advance the pointer too, so they
+  shadow older ones. The trim point is `max(trimmed, w)` (`:37`; field `store.rs:150`), read by
+  `trimmed()` (`:53`); `len()` (`:42`) and `is_empty()` count versions. The main unit test checks
+  every w in 0..=12 × every live set of up to two S (plus a duplicate and an unsorted set) × 6 key
+  layouts against a brute-force oracle written from the rule, and checks that reads at every live S
+  are unchanged. `cargo test -p facet-delta` → `25 passed; 0 failed`.
+- 2026-11-25: T1 unit-test mutants (scratch copy, `cargo test -p facet-delta --lib trim`): no-pins,
+  keep-all-pinned-older, strict-s (`>` for `>=`), above-w-not-shadowing, no-key-reset,
+  trimmed-not-max, no-above-check and drop-at-w-kept each fail 1–3 tests. 8/8 caught.
+- 2026-11-25: T1 full check at 8421cfc: `cargo fmt --all --check` 0; `cargo clippy --workspace
+  --all-targets -- -D warnings` first failed on `len_zero` in a test assertion (`empty.len() == 0`),
+  fixed before the commit by splitting it, then 0; `cargo build --workspace` 0; `cargo test
+  --workspace` 0 → awk sum 180 passed, 0 failed (176 before + 4). `cargo tree` has no database
+  crates; facet-delta depends on exactly facet-core and facet-log.
+- 2026-11-25: T1 acceptance at 3c9d6f5 (clean tree, `pgrep -fl 'facet-ac_'` empty, load 6.21 at
+  start, 6.43 at end): 45/50 `acceptance/*/*.test.mjs` files exit 0. The 5 snapshot-reads files exit 1
+  with `error[E0432]: unresolved imports facet_delta::CommitError, facet_delta::SharedDelta, …`,
+  expected until T2 and T3. `./run_gates.sh 0` → `phase 0: PASS`, `./run_gates.sh 1` → `phase 1: PASS`
+  (full output kept, no FAIL lines). Delta-store AC-4: rounds 475.8 and 475.4 ns as printed, best
+  436.0 ns (< 1,000 ns). No metric, no experiments.
+- 2026-11-25: T1 verdict: DONE · baseline n/a · final n/a · task target NOT APPLICABLE ·
+  commit 8421cfc · 2 remaining.
