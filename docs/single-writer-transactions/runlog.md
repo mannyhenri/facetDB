@@ -173,3 +173,37 @@ run; state lives in `docs/progress/single-writer-transactions.md`.
   `./run_gates.sh 1` exit 0 "phase 1: PASS" (full outputs kept, t3-suite/). Guard: delta-store
   AC-4 best 417.5 ns (< 1,000 ns). Verdict: T3 DONE · baseline n/a · final 417.5 ns guard · task
   target NOT APPLICABLE · commit 8a7e7a5. All three tasks DONE.
+
+## Audit (Verify Coverage and Evidence)
+
+- 2026-11-25: Tasks: T1 DONE (0c5fe6c), T2 DONE (e1070b8), T3 DONE (8a7e7a5): 3/3, one scoped
+  `[Tn] … — develop and optimize` commit each; evidence, progress and build-summary commits are
+  separate (86761aa, 5fd27f3, adbe1c1, 415ad39). No task skipped or blocked.
+- TESTS re-run (fmt, clippy, workspace tests started at adbe1c1; suite from adbe1c1 to 415ad39,
+  which only adds `todos/single-writer-transactions/build-summary.md`; `git diff --stat 8a7e7a5
+  HEAD -- crates acceptance` is empty, so the code is the T3 tree): `cargo fmt --all --check` exit
+  0; `cargo clippy --workspace --all-targets -- -D warnings` exit 0; `sh -c 'cargo test --workspace
+  2>&1'` exit 0, 216 passed, 0 failed (awk); all 56 `acceptance/*/*.test.mjs` files exit 0, one by
+  one with NODE_TEST_CONTEXT unset (50 earlier + AC-1 … AC-6 of single-writer-transactions);
+  `./run_gates.sh 0` exit 0 "phase 0: PASS"; `./run_gates.sh 1` exit 0 "phase 1: PASS" (full
+  outputs kept in the session scratchpad, v-suite/); no `facet-ac_` process left.
+- Metric: none is task-bearing (no TASK_TARGET; the brief forbids throughput claims). Guard
+  (delta-store AC-4 best, ns at 1M entries, < 1,000): Load/T1 451.8 → T2 440.4 → T3 417.5 →
+  audit 423.8, each taken by the locked test's own sampler on a committed tree with no
+  `facet-ac_` process running. No optimization experiments were run, so there is nothing kept or
+  reverted.
+- Coverage walk (each new function and branch → the test reaching it): every public engine path
+  is reached by the locked tests plus the 22 new unit tests (T1 8, T2 8, T3 6). Gaps, all recorded
+  in the build summary: commit's `notify_all` for a reader that began mid-commit
+  (`crates/engine/src/txn.rs:276`, cannot be staged: `fold` reads the deltas before the append);
+  commit on a failed log write (`txn.rs:267`); log open/read errors in `Database::open`
+  (`database.rs:140`, `:146`, `:147`); catalogue I/O errors (`catalogue.rs:79`, `:98`);
+  `CatalogueTooLarge` (`database.rs:131`); the u32::MAX insert-count refusal
+  (`crates/log/src/codec.rs:48`); the `Display` impls (`database.rs:53`, `txn.rs:37`); crash
+  atomicity of the catalogue write. Unreachable by design: the `expect` after a durable commit
+  (`txn.rs:274`) and the missing-pin branch of `Pin::drop` (`txn.rs:110`). One equivalent
+  surviving broken copy (T3: writer's committed reads at u64::MAX instead of S).
+- Citations: every `file:line` in the build summary and this run log re-checked with `sed -n`
+  after the last code commit (8a7e7a5; code unchanged since).
+- Build summary: `todos/single-writer-transactions/build-summary.md` (415ad39), listing every
+  decision taken on the person's behalf.
