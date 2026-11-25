@@ -75,3 +75,29 @@ lives in `docs/progress/snapshot-reads.md`.
   T3's snapshots). Locked ACs it serves: AC-1, AC-4, AC-5 through SharedDelta (they also need T3's
   Snapshot to compile). Plan: split DeltaStore::apply into a validating step shared with
   commit; crates/delta/src/shared.rs with unit tests in the TempDir style of crates/log/tests.
+- 2026-11-25: T2 red. `crates/delta/src/shared.rs` with 8 unit tests and `todo!()` bodies;
+  `sh -c 'cargo test -p facet-delta 2>&1'` → `test result: FAILED. 26 passed; 7 failed`. The 8th
+  new test (Clone + Send + Sync) is a compile-time check and passed on the stub.
+- 2026-11-25: T2 green. `DeltaStore::apply` is split: `stage` (`crates/delta/src/store.rs:192`)
+  checks rows, deleted keys and duplicates; `validate` (`:186`) runs it without the LSN check and
+  changes nothing. `SharedDelta` (`crates/delta/src/shared.rs:40`) holds the log, an
+  `RwLock<DeltaStore>`, a writer mutex and the pin registry. `open` (`:55`) replays
+  `read_from(Lsn(1))` (`:62`); `commit` (`:79`) holds the writer mutex, validates (`:82`), appends
+  (`:84`) and applies under the log's LSN (`:86`), so a refused batch never reaches the log;
+  `trim` (`:105`) passes the live pins (`:108`) and holds the pin lock while trimming. `CommitError`
+  (`:19`) wraps LogError and DeltaError. `cargo test -p facet-delta` → `33 passed; 0 failed`.
+- 2026-11-25: T2 unit-test mutants (scratch copy, `cargo test -p facet-delta --lib shared`):
+  no-validate, validate-after-append, apply-under-batch-lsn, no-replay, replay-ignores-errors,
+  display-swapped and versions-wrong each fail 1–6 tests. 7/7 caught.
+- 2026-11-25: T2 full check at 5765437: `cargo fmt --all --check` 0, `cargo clippy --workspace
+  --all-targets -- -D warnings` 0, `cargo build --workspace` 0, `cargo test --workspace` 0 → awk sum
+  188 passed, 0 failed (180 before + 8). No database crates; facet-delta depends on exactly
+  facet-core and facet-log.
+- 2026-11-25: T2 acceptance at f6f84a2 (clean tree, `pgrep -fl 'facet-ac_'` empty; load 4.34 at
+  start, 16.57 at end as other projects loaded the machine): 45/50 files exit 0. The 5 snapshot-reads
+  files exit 1 with `error[E0432]: unresolved imports facet_delta::Snapshot` only (SharedDelta and
+  CommitError now resolve), expected until T3. `./run_gates.sh 0` → `phase 0: PASS`,
+  `./run_gates.sh 1` → `phase 1: PASS`, full output kept, no FAIL lines. Delta-store AC-4: rounds
+  417.3 and 421.0 ns, best 417.3 ns. No metric, no experiments.
+- 2026-11-25: T2 verdict: DONE · baseline n/a · final n/a · task target NOT APPLICABLE ·
+  commit 5765437 · 1 remaining.
