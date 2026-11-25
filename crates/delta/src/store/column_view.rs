@@ -22,12 +22,7 @@ impl DeltaStore {
     /// later ones return the same `Arc`. W == S is an empty view; W above S, or S above the last
     /// applied LSN, is an error and caches nothing.
     pub fn column_view(&self, w: Lsn, s: Lsn) -> Result<Arc<ColumnView>, DeltaError> {
-        if w > s {
-            return Err(DeltaError::RangeReversed { w, s });
-        }
-        if s > self.last {
-            return Err(DeltaError::SnapshotNotApplied { s, last: self.last });
-        }
+        self.check_range(w, s)?;
         if let Some(view) = self.cached().get(&(w, s)) {
             return Ok(Arc::clone(view));
         }
@@ -35,6 +30,17 @@ impl DeltaStore {
         // the same range race to insert, and both return the winner's view.
         let view = Arc::new(self.build_view(w, s));
         Ok(Arc::clone(self.cached().entry((w, s)).or_insert(view)))
+    }
+
+    /// W above S, or S above the last applied LSN, is refused before anything is built.
+    pub(super) fn check_range(&self, w: Lsn, s: Lsn) -> Result<(), DeltaError> {
+        if w > s {
+            return Err(DeltaError::RangeReversed { w, s });
+        }
+        if s > self.last {
+            return Err(DeltaError::SnapshotNotApplied { s, last: self.last });
+        }
+        Ok(())
     }
 
     fn cached(&self) -> MutexGuard<'_, BTreeMap<(Lsn, Lsn), Arc<ColumnView>>> {

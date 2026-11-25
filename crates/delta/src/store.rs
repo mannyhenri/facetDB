@@ -6,17 +6,20 @@
 //! tombstone), so a read can tell "deleted at or before S" from "not in the delta at all".
 //!
 //! [`DeltaStore::column_view`] (in the `column_view` submodule) turns the changes in a range of
-//! LSNs into one column batch for the column layout and caches it per range.
+//! LSNs into one column batch for the column layout and caches it per range;
+//! [`DeltaStore::vector_search`] (in `vector_view`) brute-forces that batch's vector column.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
-use facet_core::{cmp_values, ChangeBatch, Lsn, Row, RowError, Schema, Value};
+use facet_core::{cmp_values, ChangeBatch, ColId, Lsn, Row, RowError, Schema, Value};
 
 mod column_view;
+mod vector_view;
 pub use column_view::ColumnView;
+pub use vector_view::VectorHits;
 
 /// A primary-key value ordered by [`cmp_values`], the one total order on values.
 #[derive(Clone, Debug)]
@@ -62,7 +65,8 @@ pub enum DeltaRead<'a> {
 }
 
 /// Why [`DeltaStore::apply`] rejected a batch (a rejected batch changes nothing), or why
-/// [`DeltaStore::column_view`] refused a range (a refused range caches nothing).
+/// [`DeltaStore::column_view`] refused a range (a refused range caches nothing), or why
+/// [`DeltaStore::vector_search`] refused a search (a refused search caches nothing).
 #[derive(Clone, Debug, PartialEq)]
 pub enum DeltaError {
     /// The batch's LSN is not above the last applied one (every LSN is above [`Lsn::ZERO`]).
@@ -78,6 +82,12 @@ pub enum DeltaError {
     /// A column view was asked for a snapshot S above the last applied LSN, whose changes the
     /// store may not have yet.
     SnapshotNotApplied { s: Lsn, last: Lsn },
+    /// A vector search named a column that is not a vector column, or no column at all.
+    NotVectorColumn(ColId),
+    /// A vector search named a nullable vector column, whose null slots hold placeholder zeros.
+    NullableVectorColumn(ColId),
+    /// A vector search query does not have the column's dimension.
+    QueryDimMismatch { dim: usize, len: usize },
 }
 
 impl fmt::Display for DeltaError {
@@ -100,6 +110,18 @@ impl fmt::Display for DeltaError {
                 f,
                 "snapshot {} is above the last applied LSN {}",
                 s.0, last.0
+            ),
+            DeltaError::NotVectorColumn(c) => write!(f, "column {} is not a vector column", c.0),
+            DeltaError::NullableVectorColumn(c) => {
+                write!(
+                    f,
+                    "vector column {} is nullable and cannot be searched",
+                    c.0
+                )
+            }
+            DeltaError::QueryDimMismatch { dim, len } => write!(
+                f,
+                "query has {len} dimensions but the vector column has {dim}"
             ),
         }
     }
@@ -529,6 +551,9 @@ mod tests {
                 last: Lsn(25),
             }
             .to_string(),
+            DeltaError::NotVectorColumn(ColId(9)).to_string(),
+            DeltaError::NullableVectorColumn(ColId(1)).to_string(),
+            DeltaError::QueryDimMismatch { dim: 2, len: 3 }.to_string(),
         ];
         assert_eq!(
             shown,
@@ -539,6 +564,9 @@ mod tests {
                 "deleted key Null does not fit the primary-key type",
                 "range (21, 20] is reversed: W is above S",
                 "snapshot 30 is above the last applied LSN 25",
+                "column 9 is not a vector column",
+                "vector column 1 is nullable and cannot be searched",
+                "query has 3 dimensions but the vector column has 2",
             ]
         );
     }
