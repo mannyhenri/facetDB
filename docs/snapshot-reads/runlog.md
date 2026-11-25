@@ -27,3 +27,13 @@ lives in `docs/progress/snapshot-reads.md`.
   clean. Three tasks: T1 → T2 → T3. The locked tests were proven before locking: they fail to compile
   on 1a32bf7 (no SharedDelta, Snapshot, SnapshotRead or CommitError), pass against a scratch
   reference implementation, and 16 broken copies each fail the criterion they target.
+- 2026-11-25: T1 start — DeltaStore::trim(w, live), version count, trim point, TrimAboveApplied.
+  Starting commit 3548c29. Development only (no TASK_TARGET). Requirements: drop every version with
+  LSN ≤ w except, per key, the newest at or below each live S; never drop a version above w (and a
+  version above w still counts as "the newest at or below S" for S at or above it, so it shadows
+  older ones); w above the last applied LSN → new DeltaError variant, nothing changed; record the
+  trim point as the max w trimmed so far (T3's snapshots use it); len() counts versions,
+  tombstones included. Locked ACs exercising it later through SharedDelta: AC-3, AC-4, AC-5.
+  Plan: child module crates/delta/src/store/trim.rs; one BTreeMap::retain pass in (key, LSN desc)
+  order with the live S sorted descending and a per-key pointer; unit tests against a brute-force
+  oracle written from the rule.
