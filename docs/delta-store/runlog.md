@@ -82,3 +82,39 @@ in `docs/progress/delta-store.md`.
   the same as OVERALL_TARGET.
 - Acceptance: locked AC-4, both parts (public-API timing already passes after T1; the bench part
   fails now: "benchmark source missing: crates/delta/benches/point_read.rs").
+
+### T2 point_read benchmark — develop
+
+- `crates/delta/benches/point_read.rs`: `store()` (point_read.rs:23) builds 1,000,000 versions over
+  1,000,000 Int keys in 1,024-row batches before timing; `random_keys()` (point_read.rs:49) draws
+  1,024 present keys by a fixed xorshift sequence; `Throughput::Elements(1024)` (point_read.rs:68);
+  id `BenchmarkId::new("entries", 1_000_000)` in group `delta_point_read` (point_read.rs:69); every
+  read must return exactly (id, id * 7) or the bench panics (point_read.rs:73-78).
+  `crates/delta/Cargo.toml`: `criterion.workspace = true` (dev) and `[[bench]] name = "point_read"
+  harness = false`. Committed as 26f009a; clippy -D warnings 0, fmt 0.
+
+### T2 point_read benchmark — measure (26f009a, clean tree)
+
+Command per run, each with a fresh CRITERION_HOME:
+`cargo bench -p facet-delta --bench point_read -- --noplot`
+
+| Run | ns per read (mean / 1,024) | 95% CI | Load before | Load after |
+|---|---|---|---|---|
+| 1 | 329.3 | 328.0-330.6 | 6.06 11.34 20.69 | 5.89 11.14 20.50 |
+| 2 | 326.8 | 325.5-328.1 | 5.89 11.14 20.50 | 5.60 10.90 20.31 |
+| 3 | 326.9 | 325.4-328.5 | 5.60 10.90 20.31 | 5.84 10.69 20.07 |
+
+- Median 326.9 ns per read: target < 1,000 ns MET (about 3x headroom). No optimization run (the
+  task says optimize only on a miss); no experiments kept or rejected.
+- Machine: MacPro7,1, Xeon W-3265M, 48 logical CPUs, 96 GiB, macOS 26.7, rustc 1.94.0; unrelated
+  processes were using several cores (load 5.6-6.1 one-minute).
+
+### T2 — per-task gate (26f009a, clean tree)
+
+- fmt 0, clippy 0, build 0, `cargo test --workspace` 163 passed 0 failed (awk sum), no database
+  crates in `cargo tree --workspace -e normal,dev`.
+- All 39 `acceptance/*/*.test.mjs` files pass, run one by one with NODE_TEST_CONTEXT unset. Locked
+  AC-4: public-API part best 469.3 ns per read (rounds 479.4, 500.5 shown), bench part 334.9 ns per
+  read.
+- `./run_gates.sh 0` PASS, `./run_gates.sh 1` PASS (cargo test 163 passed, 0 failed).
+- Verdict: T2 DONE. Baseline 326.9 ns (first measurement), final 326.9 ns, TASK_TARGET MET.
