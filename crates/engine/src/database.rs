@@ -2,15 +2,16 @@
 //!
 //! [`Database::open`] checks the table list against the catalogue file (writing it on first open),
 //! opens the log in `<dir>/log/` and replays every multi-table commit it holds into the tables'
-//! deltas.
+//! deltas. Transactions ([`crate::ReadTxn`], [`crate::WriteTxn`]) read and write through it.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
 use std::path::Path;
-use std::sync::RwLock;
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};
 
-use facet_core::{ChangeBatch, Commit, Lsn, Schema, TableId};
-use facet_delta::{DeltaError, DeltaStore};
+use facet_core::{ChangeBatch, Commit, Lsn, Row, Schema, TableId, Value};
+use facet_delta::{DeltaError, DeltaRead, DeltaStore};
 use facet_log::{CommitOptions, GroupCommitLog, LogError, Record};
 
 use crate::catalogue::{self, Stored};
@@ -96,11 +97,16 @@ impl From<io::Error> for DbError {
 
 /// An open database. See the module docs.
 pub struct Database {
-    log: GroupCommitLog,
-    #[expect(dead_code, reason = "read by transactions (T3)")]
-    tables: Vec<(String, Schema)>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by transactions (T3)"))]
-    deltas: RwLock<Vec<DeltaStore>>,
+    pub(crate) log: GroupCommitLog,
+    pub(crate) tables: Vec<(String, Schema)>,
+    pub(crate) deltas: RwLock<Vec<DeltaStore>>,
+    /// Held by the one open write transaction.
+    pub(crate) writer: Mutex<()>,
+    /// The snapshot LSNs of open transactions, with how many hold each.
+    pub(crate) pins: Mutex<BTreeMap<Lsn, usize>>,
+    /// The last LSN applied to every delta; readers wait for it to reach their S.
+    pub(crate) applied: Mutex<Lsn>,
+    pub(crate) applied_changed: Condvar,
 }
 
 impl Database {
@@ -136,16 +142,24 @@ impl Database {
             .iter()
             .map(|(_, schema)| DeltaStore::new(schema.clone()))
             .collect();
+        let mut applied = Lsn::ZERO;
         for record in log.read_records_from(Lsn(1)).map_err(DbError::Log)? {
             match record.map_err(DbError::Log)? {
                 Record::Batch(batch) => return Err(DbError::PlainBatch { lsn: batch.lsn }),
-                Record::Commit(commit) => apply_commit(&mut deltas, &commit)?,
+                Record::Commit(commit) => {
+                    apply_commit(&mut deltas, &commit)?;
+                    applied = commit.lsn;
+                }
             }
         }
         Ok(Database {
             log,
             tables,
             deltas: RwLock::new(deltas),
+            writer: Mutex::new(()),
+            pins: Mutex::new(BTreeMap::new()),
+            applied: Mutex::new(applied),
+            applied_changed: Condvar::new(),
         })
     }
 
@@ -153,12 +167,35 @@ impl Database {
     pub fn last_durable(&self) -> Lsn {
         self.log.last_durable()
     }
+
+    /// The position of the table called `name`.
+    pub(crate) fn table(&self, name: &str) -> Option<usize> {
+        self.tables.iter().position(|(n, _)| n == name)
+    }
+
+    /// The committed row of `key` in table `t` at `s`, if it exists there.
+    pub(crate) fn committed(&self, t: usize, key: &Value, s: Lsn) -> Option<Row> {
+        match read(&self.deltas)[t].get(key, s) {
+            DeltaRead::Found(row) => Some(row.clone()),
+            DeltaRead::Deleted | DeltaRead::NotInDelta => None,
+        }
+    }
+}
+
+// Every critical section leaves its data valid (each change is one call), so a lock poisoned by a
+// panicking holder is still safe to use.
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub(crate) fn read<T>(l: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    l.read().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Applies `commit` to the deltas at its LSN: each table batch to its table, and an empty batch to
 /// every other table, so every delta has applied exactly the commit's LSN and a read at it never
 /// finds a delta behind.
-fn apply_commit(deltas: &mut [DeltaStore], commit: &Commit) -> Result<(), DbError> {
+pub(crate) fn apply_commit(deltas: &mut [DeltaStore], commit: &Commit) -> Result<(), DbError> {
     let lsn = commit.lsn;
     let mut touched = vec![false; deltas.len()];
     for (table, batch) in &commit.tables {

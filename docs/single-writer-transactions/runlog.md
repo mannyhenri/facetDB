@@ -121,3 +121,48 @@ run; state lives in `docs/progress/single-writer-transactions.md`.
   `./run_gates.sh 1` exit 0 "phase 1: PASS" (full outputs kept, t2-suite/). Guard: delta-store
   AC-4 best 440.4 ns (< 1,000 ns). Verdict: T2 DONE · baseline n/a · final 440.4 ns guard · task
   target NOT APPLICABLE · commit e1070b8.
+- 2026-11-25: T3 start — transactions. Starting commit 5fd27f3. Development only (no TASK_TARGET).
+  Requirements: `begin_read` takes S = last_durable(), pins it, and waits until S is applied (a
+  commit is durable before it is applied); it never takes the writer slot. `begin_write` takes the
+  writer slot (blocking), then pins S = last_durable(). `get` on both returns the row at S; the
+  writer overlays its pending writes. `column_view` / `vector_search` read the committed snapshot
+  at S. `insert` / `update` validate the row against the schema and existence against snapshot +
+  pending (DuplicateKey / KeyNotFound); `delete` checks the key's type and existence; any refusal
+  leaves the transaction unchanged. Pending writes are one final state per key, folded at commit
+  against the snapshot into insert / update / delete per table. `commit` appends one Commit
+  (durable on return), applies it under the delta lock, publishes the applied LSN, wakes waiting
+  readers, returns Ok(lsn); no change → no record, Ok(S). Dropping a writer (or panicking with one
+  open) frees the slot; dropping any transaction releases its pin. Locked ACs: AC-1 to AC-6.
+  Plan: `crates/engine/src/txn.rs` (ReadTxn, WriteTxn, TxnError, pins), using T2's
+  `apply_commit`; pending writes in a BTreeMap ordered by `cmp_values`.
+- 2026-11-25: T3 build. `crates/engine/src/txn.rs`: `TxnError` (UnknownTable, DuplicateKey,
+  KeyNotFound, BadRow, BadKey, Delta); `Pin` (S = last_durable under the pin lock, counted in
+  `pins`, released in Drop; `wait_until_applied` on a Condvar); `ReadTxn` (get, column_view,
+  vector_search at S); `WriteTxn` (writer-slot guard, pin, per-table pending map keyed by
+  `cmp_values`; get overlays pending; insert / update validate the row and existence; delete checks
+  the key type and existence; column_view / vector_search committed only; commit = fold → one
+  `append_commit` (durable on return) → `apply_commit` under the delta write lock → publish the
+  applied LSN → notify; nothing to write → no record, Ok(S)). `Database::begin_read` (pin, wait,
+  never the writer slot), `begin_write` (slot, then pin, then wait). database.rs gains the writer
+  slot, pins, applied LSN + Condvar, `table`, `committed`, poison-tolerant `lock` / `read`; replay
+  records the last applied LSN.
+  Locked acceptance: all 6 single-writer-transactions files exit 0 on the working tree.
+  Tests: 6 txn unit tests (pins counted and released by readers, writers and a dropped writer; a
+  reader waits until its durable S is applied; folding — insert+update → insert, insert+delete →
+  nothing, delete+insert → update, update twice → last, delete → delete, unchanged tables left
+  out, all-cancelling writes log nothing; a mistyped delete key → BadKey and nothing changes;
+  column views and vector searches on both kinds read committed data only, plus UnknownTable /
+  RangeReversed / NotVectorColumn; a panic with the writer open frees the slot and the pin).
+  Rejected test: a reader beginning between a commit's log write and its apply, woken by the
+  commit's notify. It cannot be staged with the delta lock, because commit reads the deltas (fold)
+  before it appends: holding the lock stops the commit before the log write. Two attempts hung and
+  were killed (no orphans left). The wake-up mechanism stays covered by the wait test (manual
+  notify); the commit's own `notify_all` is untested.
+  11 broken copies: 10 killed (pin not released; reader not waiting; fold ignoring the snapshot;
+  fold keeping unchanged tables; no key type check; writer lock not poison-tolerant — by unit
+  tests; snapshot taken before the writer slot (AC-5); column view at the latest applied LSN
+  (AC-2); duplicate check ignoring pending writes (AC-4); commit returning an LSN without the log
+  write (AC-1)). 1 survived and is equivalent: the writer's committed reads at LSN u64::MAX instead
+  of S, which cannot differ while the writer holds the slot (no other commit can land).
+  Checks: fmt OK; clippy -D warnings exit 0; build OK; `sh -c 'cargo test --workspace 2>&1'`
+  exit 0, 216 passed, 0 failed (210 + 6 new); no database crate in `cargo tree`.
