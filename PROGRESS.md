@@ -30,6 +30,10 @@ Rebuilt from the project's feature list because the build spec is not in the rep
 - Phase 1: throughput is measured in plain-fsync mode (SyncMode::Fsync: survives process and OS crash, not power loss on macOS); the default durability mode stays SyncMode::Full (F_FULLFSYNC, ~44 syncs/s on this Mac) (source: docs/log-append-bench/results.md)
 - Phase 1: the log append benchmark lives in crates/log/benches, not crates/bench, because bench may depend only on engine and core (source: docs/log-append-bench/results.md)
 - Phase 1: the crash test was built as Log recovery's AC-5 (acceptance/log-recovery/ac-5-crash.rs) instead of a separate feature (source: todos/crash-test/build-summary.md)
+- Phase 2: a snapshot records the delta's trim point and skips versions at or below it, so snapshots taken after a trim read those keys from the base (locked snapshot-reads AC-3) (source: todos/snapshot-reads/build-summary.md)
+- Phase 2: a multi-table commit is a new core type Commit { lsn, tables } written as one log record with a u32::MAX marker; ChangeBatch and its payload bytes are unchanged (source: todos/single-writer-transactions/build-summary.md)
+- Phase 2: trim drops every version at or below min(lowest layout watermark, oldest live snapshot), so a trimmed key reads as absent from the delta until merged base-plus-delta reads exist; no production layout is registered yet (source: todos/delta-trim/build-summary.md)
+- Phase 2: the snapshot property test runs in every cargo test --workspace instead of from acceptance/snapshot-property-test, which is not in the phase 2 gate because its AC-3 needs the recorded gate (source: docs/snapshot-property-test/runlog.md)
 
 ## Gates
 
@@ -55,3 +59,13 @@ Rebuilt from the project's feature list because the build spec is not in the rep
 - Decision: throughput is measured in plain-fsync mode (SyncMode::Fsync: survives process and OS crash, not power loss on macOS); the default durability mode stays SyncMode::Full (F_FULLFSYNC, ~44 syncs/s on this Mac) (source: docs/log-append-bench/results.md)
 - Decision: the log append benchmark lives in crates/log/benches, not crates/bench, because bench may depend only on engine and core (source: docs/log-append-bench/results.md)
 - Decision: the crash test was built as Log recovery's AC-5 (acceptance/log-recovery/ac-5-crash.rs) instead of a separate feature (source: todos/crash-test/build-summary.md)
+
+### Phase 2
+
+- Date: 2026-11-25
+- Time spent: 1365 min
+- Gate: phase 2: PASS (29 checks; cargo test: 223 passed, 0 failed)
+- Decision: a snapshot records the delta's trim point and skips versions at or below it, so snapshots taken after a trim read those keys from the base (locked snapshot-reads AC-3) (source: todos/snapshot-reads/build-summary.md)
+- Decision: a multi-table commit is a new core type Commit { lsn, tables } written as one log record with a u32::MAX marker; ChangeBatch and its payload bytes are unchanged (source: todos/single-writer-transactions/build-summary.md)
+- Decision: trim drops every version at or below min(lowest layout watermark, oldest live snapshot), so a trimmed key reads as absent from the delta until merged base-plus-delta reads exist; no production layout is registered yet (source: todos/delta-trim/build-summary.md)
+- Decision: the snapshot property test runs in every cargo test --workspace instead of from acceptance/snapshot-property-test, which is not in the phase 2 gate because its AC-3 needs the recorded gate (source: docs/snapshot-property-test/runlog.md)
