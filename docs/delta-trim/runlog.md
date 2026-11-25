@@ -95,3 +95,10 @@ Experiment journal for the `delta-trim` feature. Appended across every task and 
   holds the same rows; the clamp only keeps (0, S] keys out of the cache.
   Checks: fmt OK; clippy -D warnings exit 0; build OK; `sh -c 'cargo test --workspace 2>&1'` exit 0,
   222 passed, 0 failed (217 + 5 new); no database crate in `cargo tree`.
+- 2026-11-25: T2 evidence on committed 047f357 (clean before and after; load 4.90 → 4.35; no
+  `facet-ac_` process before or after): all 59 `acceptance/*/*.test.mjs` files exit 0, each run on
+  its own with NODE_TEST_CONTEXT unset (the 56 earlier ones and delta-trim AC-1 … AC-3).
+  `./run_gates.sh 0` exited 0 with "phase 0: PASS" and `./run_gates.sh 1` exited 0 with "phase 1:
+  PASS" (full outputs kept in dt2-suite/). Guard: delta-store AC-4 best 439.4 ns (< 1,000 ns).
+  Verdict: T2 DONE · baseline n/a · final 439.4 ns guard · task target NOT APPLICABLE · commit
+  047f357. Both tasks are DONE.

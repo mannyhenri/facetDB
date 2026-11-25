@@ -7,7 +7,7 @@ created from feature/single-writer-transactions.
 | ID | Title | Status | Commit | Notes |
 |---|---|---|---|---|
 | T1 | View eviction in facet-delta: when DeltaStore::trim raises the trim point, evict cached column views whose W is below it | DONE | c242e55 | Dependencies: None. Which versions trim keeps is unchanged (snapshot-reads locked AC-3/AC-4); unit tests: evicted views rebuilt correctly, views at or above the point keep their Arc, SharedDelta/Snapshot reads unchanged |
-| T2 | Watermark registry and trim in facet-engine: LayoutId, WatermarkError, register_layout, advance_watermark (refusals, then trim to P = min(table's lowest watermark, oldest pinned S) under the pins lock), delta_versions, trim_point, views and searches from max(w, trim point) | DONE | (this commit) | Dependencies: T1. Locked AC-1, AC-2, AC-3; unit tests for the trim point (several layouts, read and write pins, a table without layout), refusals, a pin taken during a trim |
+| T2 | Watermark registry and trim in facet-engine: LayoutId, WatermarkError, register_layout, advance_watermark (refusals, then trim to P = min(table's lowest watermark, oldest pinned S) under the pins lock), delta_versions, trim_point, views and searches from max(w, trim point) | DONE | 047f357 | Dependencies: T1. Locked AC-1, AC-2, AC-3; unit tests for the trim point (several layouts, read and write pins, a table without layout), refusals, a pin taken during a trim |
 
 ## Log
 
