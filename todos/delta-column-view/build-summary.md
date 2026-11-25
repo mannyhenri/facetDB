@@ -12,7 +12,8 @@ delta store). Locked acceptance tests: `acceptance/delta-column-view/` (2371358)
     `DeltaError::RangeReversed { w, s }` and `DeltaError::SnapshotNotApplied { s, last }`
     (`crates/delta/src/store.rs:77`, `store.rs:80`).
   - `build_view` (`column_view.rs:47`) walks the (key, LSN descending) map once: per key the first
-    version at or below S is its newest there, kept only if above W (`column_view.rs:52`); rows go
+    version at or below S is its newest there (`column_view.rs:52`), kept only if above W
+    (`column_view.rs:56`); rows go
     through `ColumnBatch::from_rows` in key order (`column_view.rs:64`), tombstones into `deleted`.
   - Cache: `views: Mutex<BTreeMap<(Lsn, Lsn), Arc<ColumnView>>>` in `DeltaStore`
     (`store.rs:118`). A miss builds the view without holding the lock, then
@@ -20,8 +21,9 @@ delta store). Locked acceptance tests: `acceptance/delta-column-view/` (2371358)
 
 ## Results
 
-- Workspace tests 169/0 (163 before + 6 new); fmt, clippy -D warnings, build pass. Acceptance and
-  gates: `docs/delta-column-view/runlog.md`.
+- Workspace tests 169/0 (163 before + 6 new); fmt, clippy -D warnings, build pass.
+- At cb3234b: locked AC-1..AC-3 pass; all 42 acceptance files pass; `./run_gates.sh 0` and `1` PASS.
+  Commands and output: `docs/delta-column-view/runlog.md`.
 
 ## Decisions and deviations
 

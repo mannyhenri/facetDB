@@ -59,3 +59,15 @@ lives in `docs/progress/delta-column-view.md`.
 - Measure: no metric. The structural record: `a_view_is_one_batch_however_many_rows` builds one
   ColumnBatch of 3,077 rows (3 x BATCH_ROWS + 5) from three batches, and locked AC-1 checks 2,000
   rows in one batch.
+- T1 commit cb3234b. Acceptance set on the committed tree (NODE_TEST_CONTEXT unset, each file run
+  on its own): HEAD cb3234b dirty=[] load { 6.42 6.31 6.86 }; no leftover `facet-ac_` processes
+  before or after. 42/42 files exit 0, including
+  `acceptance/delta-column-view/ac-1-newest-in-range.test.mjs exit 0 ℹ pass 1 ℹ fail 0`,
+  `ac-2-cache.test.mjs exit 0 ℹ pass 1 ℹ fail 0`, `ac-3-empty-and-invalid.test.mjs exit 0 ℹ pass 1
+  ℹ fail 0`, all four delta-store files (AC-4 `ℹ pass 2 ℹ fail 0`) and cargo-workspace
+  (`ℹ pass 8 ℹ fail 0`). `./run_gates.sh 0` exit 0 `phase 0: PASS`; `./run_gates.sh 1` exit 0
+  `phase 1: PASS`. Load after: { 7.37 7.28 7.28 }.
+- Citations re-checked with `sed -n` after the last code commit; `column_view.rs:52` was cited for
+  the W check, which is at `column_view.rs:56`; fixed in the build summary.
+- Verdict T1: DONE. Baseline: no column_view (locked AC-1..AC-3 failing). Final: AC-1..AC-3 pass,
+  no regression. Task target: not applicable. No optimization experiments (no metric).
