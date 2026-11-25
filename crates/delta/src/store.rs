@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex};
 use facet_core::{cmp_values, ChangeBatch, ColId, Lsn, Row, RowError, Schema, Value};
 
 mod column_view;
+mod trim;
 mod vector_view;
 pub use column_view::ColumnView;
 pub use vector_view::VectorHits;
@@ -88,6 +89,8 @@ pub enum DeltaError {
     NullableVectorColumn(ColId),
     /// A vector search query does not have the column's dimension.
     QueryDimMismatch { dim: usize, len: usize },
+    /// A trim was asked for a point above the last applied LSN, which no layout can have absorbed.
+    TrimAboveApplied { w: Lsn, last: Lsn },
 }
 
 impl fmt::Display for DeltaError {
@@ -123,6 +126,11 @@ impl fmt::Display for DeltaError {
                 f,
                 "query has {len} dimensions but the vector column has {dim}"
             ),
+            DeltaError::TrimAboveApplied { w, last } => write!(
+                f,
+                "trim point {} is above the last applied LSN {}",
+                w.0, last.0
+            ),
         }
     }
 }
@@ -138,6 +146,8 @@ pub struct DeltaStore {
     /// Column views by (W, S). Only ranges with S <= `last` get in, and later batches all have
     /// LSNs above `last`, so a cached view never goes stale. Unbounded until delta trim.
     views: Mutex<BTreeMap<(Lsn, Lsn), Arc<ColumnView>>>,
+    /// The highest point trimmed so far; see [`DeltaStore::trimmed`].
+    trimmed: Lsn,
 }
 
 impl DeltaStore {
@@ -148,6 +158,7 @@ impl DeltaStore {
             versions: BTreeMap::new(),
             last: Lsn::ZERO,
             views: Mutex::new(BTreeMap::new()),
+            trimmed: Lsn::ZERO,
         }
     }
 
@@ -554,6 +565,11 @@ mod tests {
             DeltaError::NotVectorColumn(ColId(9)).to_string(),
             DeltaError::NullableVectorColumn(ColId(1)).to_string(),
             DeltaError::QueryDimMismatch { dim: 2, len: 3 }.to_string(),
+            DeltaError::TrimAboveApplied {
+                w: Lsn(51),
+                last: Lsn(50),
+            }
+            .to_string(),
         ];
         assert_eq!(
             shown,
@@ -567,6 +583,7 @@ mod tests {
                 "column 9 is not a vector column",
                 "vector column 1 is nullable and cannot be searched",
                 "query has 3 dimensions but the vector column has 2",
+                "trim point 51 is above the last applied LSN 50",
             ]
         );
     }
