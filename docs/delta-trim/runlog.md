@@ -50,3 +50,10 @@ Experiment journal for the `delta-trim` feature. Appended across every task and 
   Checks: fmt OK; clippy -D warnings exit 0; build OK; `sh -c 'cargo test --workspace 2>&1'` exit 0,
   217 passed, 0 failed (216 + 1 new); no database crate in `cargo tree`; facet-delta depends on
   facet-core and facet-log only.
+- 2026-11-25: T1 evidence on committed c242e55 (clean before and after; load 6.93 → 8.62; no
+  `facet-ac_` process before or after): the 56 earlier acceptance files exit 0, each run on its own
+  with NODE_TEST_CONTEXT unset. The 3 delta-trim files exit 1 and still fail to compile (E0432:
+  no LayoutId or WatermarkError), as expected before T2. `./run_gates.sh 0` exited 0 with "phase 0:
+  PASS" and `./run_gates.sh 1` exited 0 with "phase 1: PASS" (full outputs kept in dt1-suite/).
+  Guard: delta-store AC-4 best 441.5 ns (< 1,000 ns). Verdict: T1 DONE · baseline n/a · final
+  441.5 ns guard · task target NOT APPLICABLE · commit c242e55.
