@@ -8,6 +8,9 @@
 //! [`GroupCommitLog`] is the log the engine uses: many threads [`append`](GroupCommitLog::append)
 //! at once and share syncs, [`last_durable`](GroupCommitLog::last_durable) is the highest LSN on
 //! disk, and [`read_from`](GroupCommitLog::read_from) reads the durable records back in LSN order.
+//! [`append_commit`](GroupCommitLog::append_commit) writes a multi-table
+//! [`Commit`](facet_core::Commit) as one record; [`read_records_from`](GroupCommitLog::read_records_from)
+//! reads both kinds back as [`Record`]s.
 
 mod codec;
 mod crc;
@@ -17,6 +20,7 @@ mod read;
 mod recover;
 mod segment;
 
+pub use codec::Record;
 pub use crc::crc32c;
 pub use error::LogError;
 pub use group::{CommitOptions, GroupCommitLog};

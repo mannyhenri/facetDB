@@ -1,9 +1,10 @@
-//! Shared core types for Facet: LSN, ChangeBatch, values, schema, rows and column batches.
+//! Shared core types for Facet: LSN, ChangeBatch, Commit, values, schema, rows and column batches.
 //! (Fragment will join them with the layout contract.)
 
 mod bitmap;
 mod change;
 mod column;
+mod commit;
 pub mod invariants;
 mod lsn;
 mod order;
@@ -14,6 +15,7 @@ mod value;
 pub use bitmap::Bitmap;
 pub use change::ChangeBatch;
 pub use column::{BatchError, ColumnBatch, ColumnData, SelectionMut};
+pub use commit::{Commit, TableId};
 pub use lsn::Lsn;
 pub use order::cmp_values;
 pub use row::Row;

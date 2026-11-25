@@ -15,12 +15,16 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle, Thread};
 
 use facet_core::invariants::AckEvent;
-use facet_core::{ChangeBatch, Lsn};
+use facet_core::{ChangeBatch, Commit, Lsn};
 
+use crate::codec::Record;
 use crate::error::LogError;
 use crate::read::ReadFrom;
 use crate::recover::{recover, segment_firsts, RecoveryReport};
-use crate::segment::{encode_payload, seal_record, Segments, SyncMode, SEGMENT_BYTES};
+use crate::segment::{
+    any_record, batch_only, encode_commit_payload, encode_payload, seal_record, Segments, SyncMode,
+    SEGMENT_BYTES,
+};
 
 /// How a [`GroupCommitLog`] writes and syncs.
 #[derive(Clone, Debug)]
@@ -147,7 +151,16 @@ impl GroupCommitLog {
     /// assigns LSNs 1, 2, 3, … in append order; `batch.lsn` is ignored. After any failed write or
     /// sync every append returns Err.
     pub fn append(&self, batch: &ChangeBatch) -> Result<Lsn, LogError> {
-        let record = encode_payload(batch)?;
+        self.append_record(encode_payload(batch)?)
+    }
+
+    /// Appends `commit` as ONE record, like [`GroupCommitLog::append`]: the LSN is the next one
+    /// (`commit.lsn` and every table batch's `lsn` are ignored), returned once a sync covers it.
+    pub fn append_commit(&self, commit: &Commit) -> Result<Lsn, LogError> {
+        self.append_record(encode_commit_payload(commit)?)
+    }
+
+    fn append_record(&self, record: Vec<u8>) -> Result<Lsn, LogError> {
         let mut state = self.shared.lock();
         if state.failed {
             return Err(poisoned());
@@ -190,8 +203,15 @@ impl GroupCommitLog {
     /// segments. Records that become durable later are not included: continue with
     /// `read_from(Lsn(that + 1))`. Reading does not block appends. After a failed write or sync the
     /// records up to the last successful sync can still be read.
+    /// A commit record yields [`LogError::BadPayload`]: it is not a single batch.
     pub fn read_from(&self, from: Lsn) -> Result<ReadFrom, LogError> {
-        ReadFrom::new(&self.dir, from, self.last_durable())
+        ReadFrom::new(&self.dir, from, self.last_durable(), batch_only)
+    }
+
+    /// Like [`read_from`](GroupCommitLog::read_from), yielding every record as a [`Record`]: batches
+    /// and multi-table commits alike.
+    pub fn read_records_from(&self, from: Lsn) -> Result<ReadFrom<Record>, LogError> {
+        ReadFrom::new(&self.dir, from, self.last_durable(), any_record)
     }
 
     /// What opening this log recovered: `None` for a new log (no segments were found), else the

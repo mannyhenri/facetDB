@@ -104,7 +104,7 @@ pub(crate) fn scan(dir: &Path) -> Result<RecoveryReport, LogError> {
         let mut at = 0;
         while at < bytes.len() {
             let damage_at = match decode_record(&bytes, at) {
-                Ok((batch, end)) if batch.lsn.0 == next => {
+                Ok((record, end)) if record.lsn().0 == next => {
                     next += 1;
                     at = end;
                     continue;

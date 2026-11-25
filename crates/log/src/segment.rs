@@ -10,9 +10,9 @@ use std::io::{self, Write};
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
-use facet_core::{ChangeBatch, Lsn};
+use facet_core::{ChangeBatch, Commit, Lsn};
 
-use crate::codec;
+use crate::codec::{self, Record};
 use crate::crc::crc32c;
 use crate::error::LogError;
 
@@ -219,6 +219,17 @@ impl LogWriter {
 pub(crate) fn encode_payload(batch: &ChangeBatch) -> Result<Vec<u8>, LogError> {
     let mut record = vec![0u8; HEADER_BYTES];
     codec::encode(batch, &mut record).map_err(LogError::TooLarge)?;
+    set_len(record)
+}
+
+/// Like [`encode_payload`], for a multi-table commit.
+pub(crate) fn encode_commit_payload(commit: &Commit) -> Result<Vec<u8>, LogError> {
+    let mut record = vec![0u8; HEADER_BYTES];
+    codec::encode_commit(commit, &mut record).map_err(LogError::TooLarge)?;
+    set_len(record)
+}
+
+fn set_len(mut record: Vec<u8>) -> Result<Vec<u8>, LogError> {
     let len = u32::try_from(record.len() - HEADER_BYTES)
         .map_err(|_| LogError::TooLarge("the payload is longer than u32::MAX bytes"))?;
     record[0..4].copy_from_slice(&len.to_le_bytes());
@@ -238,37 +249,73 @@ pub(crate) fn segment_path(dir: &Path, first: Lsn) -> PathBuf {
 }
 
 /// Every batch in the segment at `path`, in order, with `lsn` taken from each record's header.
-/// Fails on the first record that is cut short, fails its checksum or does not decode.
+/// Fails on the first record that is cut short, fails its checksum or does not decode, and on a
+/// commit record ([`LogError::BadPayload`]), which is not a single batch.
 pub fn read_segment(path: &Path) -> Result<Vec<ChangeBatch>, LogError> {
-    read_records(path, None)
+    read_records(path, None, batch_only)?
+        .into_iter()
+        .map(|(_, batch)| batch)
+        .collect()
 }
 
 /// Like [`read_segment`], but stops after the first record whose LSN is at least `upto`, so
-/// bytes after it (a record still being written in the active segment) are never parsed.
-pub(crate) fn read_segment_until(path: &Path, upto: Lsn) -> Result<Vec<ChangeBatch>, LogError> {
-    read_records(path, Some(upto))
+/// bytes after it (a record still being written in the active segment) are never parsed. `keep`
+/// turns each decoded record, at its byte offset, into what the caller reads; when it refuses one,
+/// that refusal is the last entry, after the records before it.
+pub(crate) fn read_segment_until<T>(
+    path: &Path,
+    upto: Lsn,
+    keep: fn(Record, u64) -> Result<T, LogError>,
+) -> Result<Vec<Kept<T>>, LogError> {
+    read_records(path, Some(upto), keep)
 }
 
-fn read_records(path: &Path, upto: Option<Lsn>) -> Result<Vec<ChangeBatch>, LogError> {
+/// A record's LSN and what the reader's `keep` made of it.
+pub(crate) type Kept<T> = (Lsn, Result<T, LogError>);
+
+/// Reads a batch record as its batch; a commit record is a [`LogError::BadPayload`].
+pub(crate) fn batch_only(record: Record, offset: u64) -> Result<ChangeBatch, LogError> {
+    match record {
+        Record::Batch(batch) => Ok(batch),
+        Record::Commit(c) => Err(LogError::BadPayload {
+            offset,
+            lsn: c.lsn,
+            reason: "a multi-table commit record, not a single batch",
+        }),
+    }
+}
+
+/// Reads either kind of record as it is.
+pub(crate) fn any_record(record: Record, _offset: u64) -> Result<Record, LogError> {
+    Ok(record)
+}
+
+fn read_records<T>(
+    path: &Path,
+    upto: Option<Lsn>,
+    keep: fn(Record, u64) -> Result<T, LogError>,
+) -> Result<Vec<Kept<T>>, LogError> {
     let bytes = fs::read(path)?;
-    let mut batches = Vec::new();
+    let mut out = Vec::new();
     let mut at = 0usize;
     while at < bytes.len() {
-        let (batch, end) = decode_record(&bytes, at)?;
-        let lsn = batch.lsn;
-        batches.push(batch);
+        let (record, end) = decode_record(&bytes, at)?;
+        let lsn = record.lsn();
+        let kept = keep(record, at as u64);
+        let refused = kept.is_err();
+        out.push((lsn, kept));
         at = end;
-        if upto.is_some_and(|upto| lsn >= upto) {
+        if refused || upto.is_some_and(|upto| lsn >= upto) {
             break;
         }
     }
-    Ok(batches)
+    Ok(out)
 }
 
 /// Decodes the record whose header starts at byte `at` of a segment's `bytes`, returning it and
 /// the offset just past it. Fails if the record is cut short (its length is checked before any
-/// slicing), fails its checksum, or does not decode.
-pub(crate) fn decode_record(bytes: &[u8], at: usize) -> Result<(ChangeBatch, usize), LogError> {
+/// slicing), fails its checksum, or does not decode as a batch or a commit.
+pub(crate) fn decode_record(bytes: &[u8], at: usize) -> Result<(Record, usize), LogError> {
     let offset = at as u64;
     let truncated = || LogError::TruncatedRecord { offset };
     let header = bytes
@@ -286,12 +333,12 @@ pub(crate) fn decode_record(bytes: &[u8], at: usize) -> Result<(ChangeBatch, usi
     if crc32c(&bytes[at + 8..end]) != crc {
         return Err(LogError::ChecksumMismatch { offset, lsn });
     }
-    let batch = codec::decode(lsn, &bytes[at + HEADER_BYTES..end]).map_err(|reason| {
+    let record = codec::decode_record(lsn, &bytes[at + HEADER_BYTES..end]).map_err(|reason| {
         LogError::BadPayload {
             offset,
             lsn,
             reason,
         }
     })?;
-    Ok((batch, end))
+    Ok((record, end))
 }
