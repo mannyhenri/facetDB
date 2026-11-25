@@ -27,3 +27,26 @@ Experiment journal for the `delta-trim` feature. Appended across every task and 
   dc9253f), clean. Two tasks: T1 → T2. The locked tests were proven before locking: they fail to
   compile on dc9253f (no LayoutId / WatermarkError), pass against a scratch reference, and 9 broken
   copies each fail the criterion they target.
+- 2026-11-25: T1 start — view eviction in facet-delta. Starting commit cf3bc94. Development only
+  (no TASK_TARGET). Requirements: after `DeltaStore::trim` sets the trim point, every cached column
+  view whose W is below it is removed from the cache (the versions it copied are then freed once no
+  caller holds the Arc); views with W at or above it stay cached (same Arc). Which versions trim
+  keeps is unchanged. A refused trim (w above the last applied LSN) evicts nothing. SharedDelta and
+  Snapshot reads give the same results after the eviction: a view asked for again is rebuilt from
+  the versions trim kept for live snapshots. Locked ACs exercising it later: delta-trim AC-2 (through
+  T2). Plan: make `cached()` visible to the sibling `trim` module (`pub(super)`), add one `retain` in
+  `trim`, unit tests in `trim.rs` and `shared/snapshot.rs` first.
+- 2026-11-25: T1 build. Red first: the new `a_trim_evicts_the_cached_views_that_start_below_the_trim_point`
+  (`crates/delta/src/store/trim.rs`) and the extended `a_snapshot_taken_after_a_trim_skips_what_the_base_now_holds`
+  (`crates/delta/src/shared/snapshot.rs`) failed ("W below 9 evicted": all 6 ranges still cached;
+  "the view was evicted"). Then `trim` evicts, only when it raises the trim point, every cached view
+  with W below the new point (`retain`); `cached()` is `pub(super)` so the sibling `trim` module
+  reaches it. Which versions trim keeps is unchanged. Decision: a trim that does not raise the trim
+  point evicts nothing (a view built after the trim, from the kept versions, stays cached).
+  Tests: views (0,12], (4,12], (8,12] evicted by trim(9), (9,9], (9,12], (10,12] kept with the same
+  Arc; evicted ranges rebuilt equal to (9,12]; a refused trim and trim(0) evict nothing; a Snapshot's
+  view cached before a trim is rebuilt after it with the same rows and deletes. 4 broken copies,
+  each killed: no eviction, eviction at the point (`>`), evicting everything, evicting on every trim.
+  Checks: fmt OK; clippy -D warnings exit 0; build OK; `sh -c 'cargo test --workspace 2>&1'` exit 0,
+  217 passed, 0 failed (216 + 1 new); no database crate in `cargo tree`; facet-delta depends on
+  facet-core and facet-log only.

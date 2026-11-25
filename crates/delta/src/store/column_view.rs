@@ -43,7 +43,7 @@ impl DeltaStore {
         Ok(())
     }
 
-    fn cached(&self) -> MutexGuard<'_, BTreeMap<(Lsn, Lsn), Arc<ColumnView>>> {
+    pub(super) fn cached(&self) -> MutexGuard<'_, BTreeMap<(Lsn, Lsn), Arc<ColumnView>>> {
         // The map is valid even if a holder panicked: every insert is a single call.
         self.views.lock().unwrap_or_else(PoisonError::into_inner)
     }

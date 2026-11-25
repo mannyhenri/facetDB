@@ -11,6 +11,7 @@ impl DeltaStore {
     /// keeps, per key, the newest version at or below that snapshot's S, so every read at a live S
     /// returns what it returned before. `w` above the last applied LSN is an error and changes
     /// nothing. The trim point becomes the highest `w` trimmed so far.
+    /// Raising the trim point evicts the cached column views whose W is below it.
     pub fn trim(&mut self, w: Lsn, live: &[Lsn]) -> Result<(), DeltaError> {
         if w > self.last {
             return Err(DeltaError::TrimAboveApplied { w, last: self.last });
@@ -34,7 +35,12 @@ impl DeltaStore {
             }
             *lsn > w || next > waiting
         });
-        self.trimmed = self.trimmed.max(w);
+        if w > self.trimmed {
+            self.trimmed = w;
+            // A cached view starting below the trim point was built from versions just dropped;
+            // evict it so they are freed. Asked for again, it is rebuilt from what trim kept.
+            self.cached().retain(|(view_w, _), _| *view_w >= w);
+        }
         Ok(())
     }
 
@@ -57,6 +63,8 @@ impl DeltaStore {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::super::tests::{batch, key, layouts, row, schema};
     use super::*;
     use crate::DeltaRead;
@@ -231,6 +239,57 @@ mod tests {
         );
         empty.trim(Lsn(0), &[]).unwrap();
         assert_eq!(empty.trimmed(), Lsn(0));
+    }
+
+    /// The cached ranges, by (W, S).
+    fn cached_ranges(s: &DeltaStore) -> Vec<(u64, u64)> {
+        s.cached().keys().map(|(w, s)| (w.0, s.0)).collect()
+    }
+
+    #[test]
+    fn a_trim_evicts_the_cached_views_that_start_below_the_trim_point() {
+        let t = DataType::Int;
+        let mut s = history(t, 0);
+        let before: Vec<_> = [(0, 12), (4, 12), (8, 12), (9, 12), (10, 12), (9, 9)]
+            .iter()
+            .map(|&(w, at)| ((w, at), s.column_view(Lsn(w), Lsn(at)).unwrap()))
+            .collect();
+        assert_eq!(cached_ranges(&s).len(), 6);
+        // A refused trim evicts nothing.
+        s.trim(Lsn(13), &[]).unwrap_err();
+        assert_eq!(cached_ranges(&s).len(), 6);
+
+        s.trim(Lsn(9), &[]).unwrap();
+        assert_eq!(
+            cached_ranges(&s),
+            [(9, 9), (9, 12), (10, 12)],
+            "W below 9 evicted"
+        );
+        for ((w, at), view) in &before {
+            let again = s.column_view(Lsn(*w), Lsn(*at)).unwrap();
+            assert_eq!(
+                Arc::ptr_eq(view, &again),
+                *w >= 9,
+                "({w}, {at}]: same Arc only if kept"
+            );
+        }
+        // Rebuilt from what trim kept: (0, 12] now holds what (9, 12] holds.
+        let rebuilt = s.column_view(Lsn(0), Lsn(12)).unwrap();
+        let kept = s.column_view(Lsn(9), Lsn(12)).unwrap();
+        assert_eq!(rebuilt.rows.to_rows(), kept.rows.to_rows());
+        assert_eq!(rebuilt.deleted, kept.deleted);
+
+        // A trim that does not raise the trim point evicts nothing.
+        s.trim(Lsn(5), &[]).unwrap();
+        assert!(
+            cached_ranges(&s).contains(&(0, 12)),
+            "W = 0 is below 9 but was rebuilt after the trim"
+        );
+        assert_eq!(s.trimmed(), Lsn(9));
+        let mut s2 = history(t, 0);
+        s2.column_view(Lsn(0), Lsn(12)).unwrap();
+        s2.trim(Lsn(0), &[]).unwrap();
+        assert_eq!(cached_ranges(&s2), [(0, 12)], "trim(0) evicts nothing");
     }
 
     #[test]

@@ -321,6 +321,19 @@ mod tests {
             [row(2, 5)]
         );
 
+        // A view cached before a trim is evicted by it and rebuilt with the same rows.
+        let cached = mid.column_view(Lsn(0)).unwrap();
+        commit(&s, |b| b.inserts.push(row(4, 6)));
+        s.trim(Lsn(6)).unwrap();
+        let rebuilt = mid.column_view(Lsn(0)).unwrap();
+        assert!(!Arc::ptr_eq(&cached, &rebuilt), "the view was evicted");
+        assert_eq!(rebuilt.rows.to_rows(), cached.rows.to_rows());
+        assert_eq!(rebuilt.deleted, cached.deleted);
+        assert_eq!(
+            old.column_view(Lsn(0)).unwrap().rows.to_rows(),
+            [row(1, 1), row(2, 2)]
+        );
+
         // A version exactly at the trim point, kept for a live snapshot, is in the base for
         // snapshots taken after the trim: trim(5) keeps @5 for `newer` (S = 5) only.
         s.trim(Lsn(5)).unwrap();
