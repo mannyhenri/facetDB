@@ -164,3 +164,27 @@ state lives in `docs/progress/snapshot-property-test.md`.
   only the injected file FAIL, "cargo test: 223 passed, 0 failed", "phase 0: FAIL (1 of 20 checks
   failed)", about 1530 s each; and the locked AC-2 file re-run exit 0 (AC-2a 105 s, AC-2b 1537 s,
   2 pass, 0 fail). No orphan test binaries. Recorded as an intermittent failure of unknown cause.
+- 2026-11-25: Audit (Verify Coverage and Evidence), on the clean tree at 5f2a014, no orphan test
+  binaries before or after.
+  - Coverage: T1 DONE (c8a0605), T2 DONE (5623a2f; gate record 49bd684 by scripts/record_gate.sh).
+    2/2 done, 0 skipped, 0 blocked, 0 outstanding. The other branch commits are tests (e80e70c)
+    and evidence-only docs (281f2b7, 8621944, 82fbcda, 5f2a014).
+  - TESTS: fmt exit 0; clippy -D warnings exit 0; `cargo test --workspace` exit 0 in 471 s, 223
+    passed, 0 failed, 0 ignored; all 61 `acceptance/*/*.test.mjs` files exit 0, delta-store AC-4
+    best 458.6 ns (T1: 452.3 ns; under 1,000 ns); `./run_gates.sh 0` exit 0 in 1481 s, "phase 0:
+    PASS"; `./run_gates.sh 1` exit 1 in 98 s, "phase 1: FAIL (1 of 22 checks failed)"; `./run_gates.sh
+    2` exit 0 in 596 s, "phase 2: PASS (… cargo test: 223 passed, 0 failed)".
+  - Gate 1's failure: `txn::tests::a_panic_with_the_writer_open_frees_the_writer_slot`
+    (crates/engine/src/txn.rs:607): `assert_eq!(pins(&db), [])` saw `[(0, 1)]`. A race in the test,
+    not in the engine: the second thread sends its `get` result (txn.rs:598) while its WriteTxn,
+    pinned at S = 0, is still alive, and drops it only afterwards, so the main thread can check pins
+    before the pin is released. The test came with single-writer-transactions T3 (8a7e7a5); this
+    feature did not touch it. It is the likeliest cause of the earlier one-off run-gates-script AC-2b
+    failure (cargo test FAIL in a fresh clone), but that output was not kept, so this is unproven.
+    Not fixed: this step does not change code.
+  - Metrics: no metric-bearing task (METRIC: none to optimise). The guard, delta-store AC-4, was
+    452.3 ns at T1 and 458.6 ns now, on the retained tree. T2's entries had no AC-4 figure (the
+    gate prints only PASS); this audit supplies it.
+  - Doc notes: the Contract (line 24) says "a newest commit" subjected "Phase 2: gate passed"; AC-3
+    takes the newest such commit in HEAD's history. Line 109's citation `scripts/run-gates.test.mjs:248`
+    was right before T2's edit; that assertion is now at line 284.
