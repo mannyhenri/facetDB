@@ -99,3 +99,11 @@ lives in `docs/progress/layout-contract.md`.
   Checks: fmt exit 0; clippy -D warnings exit 0; `cargo test -p facet-layouts` 2 unit tests and 2
   doctests pass; `sh -c 'cargo test --workspace 2>&1'` exit 0 in 516 s, 231 passed, 0 failed, 0
   ignored (227 + 2 unit tests + 2 doctests).
+- 2026-11-26: T2 evidence on committed 1d6630a (clean; no `facet-ac_` process before or after).
+  acceptance/layout-contract/ac-1-contract exit 0 in 3 s, 2 pass ("docs/layout-contract.md quotes
+  section 2 verbatim"; "the code compiles exactly as section 2 writes the contract").
+  cargo-workspace AC-1 exit 0 in 516 s, 8 pass. Guard: delta-store AC-4 exit 0 in 17 s, best
+  554.2 ns (< 1,000 ns; T1 434.0 ns). T2 touched only facet-layouts, which the delta point read
+  does not use, so the difference is run-to-run noise.
+  Verdict: T2 DONE · baseline n/a · final the contract compiles as section 2 writes it, locked
+  AC-1 passes, 231 workspace tests pass · task target NOT APPLICABLE · commit 1d6630a.
