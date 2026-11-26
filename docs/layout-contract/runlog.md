@@ -76,3 +76,26 @@ lives in `docs/progress/layout-contract.md`.
   takes 10-25 minutes.
   Verdict: T1 DONE · baseline n/a · final core types in place, 227 workspace tests pass, AC-1's doc
   check passes · task target NOT APPLICABLE · commit 69cf3eb.
+- 2026-11-26: T2 start — the contract. Starting commit 272b495. Development only (no
+  TASK_TARGET). Requirements: crates/layouts/src/contract.rs holds trait Layout with exactly
+  section 2's four methods, struct Bid with exactly its four fields, LayoutError (an enum, Display
+  and Error) with a Result<T> alias, BatchStream = Box<dyn Iterator<Item = Result<ColumnBatch>> +
+  '_>; Layout is object-safe; a compile_fail doctest proves Bid takes no other field; the locked
+  AC-1 compile test passes.
+- 2026-11-26: T2 build.
+  - Tests first: crates/layouts/src/contract.rs held only its tests; `cargo test -p facet-layouts
+    --lib` failed to compile (18 errors: Layout, Bid, BatchStream, LayoutError undefined).
+  - crates/layouts/src/contract.rs:
+    - LayoutError: Stale { watermark, batch }, Unsupported, BadRow(RowError), BadColumn(ColId),
+      with Display and Error.
+    - The Result<T> alias, and BatchStream<'a> = Box<dyn Iterator<Item = Result<ColumnBatch>> + 'a>.
+    - Bid: exactly millis, exact, recall, ordered_by; a compile_fail doctest with a fifth field and
+      a passing doctest without it.
+    - trait Layout: section 2's four methods as written, with a local
+      `#[allow(mismatched_lifetime_syntaxes)]` on the trait (see docs/layout-contract.md).
+  - Unit tests: a one-batch layout used through Box<dyn Layout> (apply, a refused stale batch,
+    watermark, bid, scan, None and Unsupported for nearest neighbours); every LayoutError's message
+    through an exhaustive match.
+  Checks: fmt exit 0; clippy -D warnings exit 0; `cargo test -p facet-layouts` 2 unit tests and 2
+  doctests pass; `sh -c 'cargo test --workspace 2>&1'` exit 0 in 516 s, 231 passed, 0 failed, 0
+  ignored (227 + 2 unit tests + 2 doctests).
