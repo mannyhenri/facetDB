@@ -218,3 +218,33 @@ lives in `docs/progress/layout-contract.md`.
   Verdict: T4 DONE · baseline n/a · final the reference layout answers point get, key range,
   filter and aggregate and passes the conformance suite; all five locked tests pass; 242
   workspace tests pass · task target NOT APPLICABLE · commit e5d6df4.
+- 2026-11-26: TESTS run on e5d6df4 finished (started for T4; HEAD 34bb626 at the end, docs-only
+  since; clean; no orphan test binaries): all 66 acceptance files exit 0. `./run_gates.sh 0` exit 1
+  in 1019 s, "phase 0: FAIL (1 of 20 checks failed)", cargo test 154 passed, 1 failed:
+  `watermark::tests::an_advance_and_a_reader_wait_for_a_durable_commit_to_be_applied`
+  (crates/engine/src/watermark.rs:337, left (5, 1), right (6, 0)). `./run_gates.sh 1` exit 0 in
+  581 s, PASS; `./run_gates.sh 2` exit 0 in 601 s, PASS; each 242 passed, 0 failed.
+- 2026-11-26: Audit (Verify Coverage and Evidence), HEAD 34bb626 (code identical to e5d6df4).
+  - Coverage: T1 DONE (69cf3eb), T2 DONE (1d6630a), T3 DONE (d4d1627), T4 DONE (e5d6df4). 4/4 done,
+    0 skipped, 0 blocked, 0 outstanding. One task commit each; the rest are evidence-only docs
+    commits (d864c4f, 272b495, 17b42fe, 73c2fed, 34bb626) plus the locked tests (ac99f36).
+  - TESTS: the run above. fmt exit 0; clippy exit 0; cargo test 242 passed, 0 failed; 66/66
+    acceptance files pass; the five locked layout-contract tests take 3-5 s each; gates 1 and 2
+    PASS; gate 0 FAILs once on the engine test above.
+  - The gate 0 failure is a race outside this feature, in delta-trim's test (added in 047f357).
+    WriteTxn::commit wakes waiters at crates/engine/src/txn.rs:278 (applied_changed.notify_all)
+    and releases the writer's pin, at its S = 5, only when `self` drops on return (:279). The woken
+    advance_watermark(a, Lsn(6)) can see that pin and trim to min(6, 5) = 5. That keeps one extra
+    version, so it is conservative and reads stay correct, but the test asserts exactly (6, 0).
+    Measured: the test binary run alone 300 times with `--exact` fails 8 times (2.7%), each with
+    left (5, 1). Not fixed: this step changes no code, and the code is not this feature's.
+  - Metrics: no metric-bearing task. Guard, delta-store AC-4: 434.0 ns (T1), 554.2 (T2), 456.3
+    (T3), 466.2 ns (T4 run), all under 1,000 ns.
+  - Review findings:
+    - todos/layout-contract/build-summary.md does not exist, although the launch context asks
+      for one build summary. No task in T1-T4 covered it.
+    - CLAUDE.md:31 and :115 still say Fragment, Bid, Stats and Layout do not exist.
+    - A predicate's value is not checked against its column's type: crates/core/src/fragment.rs:47
+      compares with cmp_values, so `a < 0.5` on an Int column matches every row (Int ranks below
+      Float). This follows the spec ("values compare with cmp_values"), but it is surprising, and
+      check() in crates/layouts/src/reference.rs does not refuse it.
