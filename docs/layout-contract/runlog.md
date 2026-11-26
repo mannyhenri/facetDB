@@ -146,3 +146,11 @@ lives in `docs/progress/layout-contract.md`.
   Checks: fmt exit 0; clippy -D warnings exit 0; `cargo test -p facet-layouts` 8 unit tests and 2
   doctests pass; `sh -c 'cargo test --workspace 2>&1'` exit 0 in 539 s, 237 passed, 0 failed, 0
   ignored (231 + 6).
+- 2026-11-26: T3 evidence on committed d4d1627 (clean; no `facet-ac_` process before or after).
+  - acceptance/layout-contract/ac-1-contract: exit 0 in 3 s, 2 pass.
+  - acceptance/layout-contract/ac-4-watermark: exit 1 in 7 s, "full scan failed" at
+    tests/ac_4_watermark.rs:40. As expected: its first check, a new layout's full scan, needs T4.
+  - Guard: delta-store AC-4 exit 0 in 19 s, best 456.3 ns (< 1,000 ns).
+  Verdict: T3 DONE · baseline n/a · final the conformance suite runs, its batch invariant test
+  passes, and the reference layout passes the suite's watermark rules; 237 workspace tests pass;
+  the locked AC-4 waits for T4's scan · task target NOT APPLICABLE · commit d4d1627.
