@@ -232,3 +232,21 @@ state lives in `docs/progress/snapshot-property-test.md`.
   person's behalf, known gaps. Every file:line citation in it checked with `sed -n` against the
   tree (one fixed: the writer-view doc comment starts at txn.rs:242). No code changed since
   5f49edc, whose full TESTS run is the T3 evidence above.
+- 2026-11-26: Audit (Verify Coverage and Evidence, retry), on the clean tree at 3e67f04, no orphan
+  test binaries at the start.
+  - Coverage: T1 DONE (c8a0605), T2 DONE (5623a2f; gate record 49bd684), T3 DONE (5f49edc), T4
+    DONE (602f4f6). 4/4 done, 0 skipped, 0 blocked, 0 outstanding. One task commit each; the
+    other commits are evidence-only docs.
+  - TESTS (`audit-tests.sh` on 3e67f04): fmt exit 0; clippy -D warnings exit 0; `cargo test
+    --workspace` exit 0 in 479 s, 223 passed, 0 failed, 0 ignored; all 61 `acceptance/*/*.test.mjs`
+    files exit 0, delta-store AC-4 best 453.2 ns. `./run_gates.sh 0`, `1` and `2` were still
+    running when this step was reported (gate 0 had passed its five shared checks, cargo-workspace
+    and core-data-types AC-1); their results follow in the next entry. The code is identical to
+    5f49edc (`git diff --stat 5f49edc..HEAD -- . ':!docs' ':!todos'` is empty), where gates 0, 1
+    and 2 each exit 0 with PASS (T3 evidence).
+  - T3 review: the fix (crates/engine/src/txn.rs:597-609) joins the second thread only after
+    `recv_timeout`, so a writer blocked after the panic still fails within 10 s. No other engine
+    test asserts pins after another thread's send without a join. The "still blocked" checks at
+    txn.rs:441 and watermark.rs:312-316 cannot fail falsely on a correct engine.
+  - Metrics: no metric-bearing task. Guard delta-store AC-4: 452.3 ns (T1), 462.0 ns (T3), 453.2
+    ns now; under 1,000 ns.
