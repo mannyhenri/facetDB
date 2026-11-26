@@ -34,3 +34,31 @@ lives in `docs/progress/layout-contract.md`.
   744df70), clean. Four tasks: T1 → T2 → T3 → T4. The locked tests were proven before locking: all
   5 fail on this tree (AC-1: docs/layout-contract.md missing; AC-2 to AC-5: unresolved imports); in
   a scratch clone they pass against a stand-in in 8-12 s each and catch 23 of 23 broken copies.
+- 2026-11-26: T1 start — spec and core types. Starting commit d864c4f. Development only (no
+  TASK_TARGET). Requirements: docs/layout-contract.md first, quoting section 2 verbatim plus every
+  scoping decision (locked AC-1's doc check); facet-core gains Fragment (Get, Range, Filter,
+  Aggregate, Nearest, with the field names the locked tests pin) with Predicate, CmpOp and AggFunc,
+  and Stats (row count and per-column null count, min, max, distinct estimate, all optional;
+  Default), one private module each, re-exported from lib.rs; the crate doc names them; exhaustive
+  unit tests over every Fragment kind and every comparison operator.
+- 2026-11-26: T1 build.
+  - docs/layout-contract.md written first: section 2 verbatim (trait Layout and struct Bid), then
+    every scoping decision (where the types live; errors and streams, including the
+    mismatched_lifetime_syntaxes note; Fragment; Stats; apply and the watermark; what scan
+    returns; bid; proving a layout; changing the contract).
+  - Tests first: crates/core/src/fragment.rs and stats.rs held only their tests; `cargo test -p
+    facet-core --lib` failed to compile (48 errors: Fragment, CmpOp, AggFunc, Predicate, Stats,
+    ColumnStats undefined).
+  - crates/core/src/fragment.rs: CmpOp (Eq, Ne, Lt, Le, Gt, Ge) with `holds(Ordering)`;
+    Predicate { column, op, value } with `holds(&Row)` (cmp_values; a Null cell or operand, or a
+    missing column, never holds); AggFunc (Count, Sum, Min, Max); Fragment (Get, Range, Filter,
+    Aggregate, Nearest, with the fields the locked tests pin). crates/core/src/stats.rs:
+    ColumnStats { null_count, min, max, distinct_estimate } and Stats { row_count, columns }, all
+    optional, Default. Both re-exported from lib.rs; the crate doc names Fragment and Stats.
+  - Tests: every operator × every ordering against an explicit table with an exhaustive match;
+    predicates on Int and Str cells, Null cell, Null operand and a missing column for every
+    operator; one fragment of every kind through an exhaustive match; every AggFunc; Stats default.
+  - Decision: a predicate on a Null cell or with a Null operand never holds (SQL), although
+    cmp_values orders Null last. Recorded in docs/layout-contract.md.
+  Checks: fmt exit 0; clippy -D warnings exit 0; `cargo test -p facet-core --lib` 59 passed;
+  `sh -c 'cargo test --workspace 2>&1'` exit 0 in 543 s, 227 passed, 0 failed, 0 ignored (223 + 4).
