@@ -196,3 +196,24 @@ state lives in `docs/progress/snapshot-property-test.md`.
   code only, proven by repeated runs, then the full TESTS set with gates 0, 1 and 2 PASS) and T4
   (the build summary). HEAD 1b09c72, clean. TESTS, METRIC and MEASURE unchanged from the first
   load: no metric to optimise; guard delta-store AC-4 under 1,000 ns.
+- 2026-11-26: T3 start — fix the race in `txn::tests::a_panic_with_the_writer_open_frees_the_writer_slot`.
+  Starting commit 7416db4. Development only (no TASK_TARGET). Acceptance: the test no longer
+  depends on thread timing (fails on demand before the fix with a forced delay, passes after it,
+  and passes in many repeated runs); test code only; then TESTS with `./run_gates.sh 0`, `1` and
+  `2` PASS on a committed tree, delta-store AC-4 under 1,000 ns.
+- 2026-11-26: T3 build. The race: the second writer thread sends its `get` result while its
+  WriteTxn, pinned at S = 0, is alive, and drops it only when the closure ends; the main thread
+  can count pins in between.
+  - Before the fix, the test binary run alone 300 times (`facet_engine-… --exact
+    txn::tests::a_panic_with_the_writer_open_frees_the_writer_slot`): 1 failed ("left: [(0, 1)]
+    right: []").
+  - Failing on demand: a temporary `thread::sleep(100 ms)` after the send (reverted, never
+    committed) made `cargo test -p facet-engine --lib -- --exact …` exit 101, "left: [(0, 1)]
+    right: []", "0 passed; 1 failed".
+  - Fix (test code only, crates/engine/src/txn.rs): keep the second thread's JoinHandle and join
+    it after `recv_timeout` and before the `last_durable` and pins asserts. A writer that blocked
+    after the panic still fails at `recv_timeout` (10 s), before the join.
+  - After the fix: with the same temporary 100 ms sleep, exit 0, "1 passed; 0 failed"; 300 runs
+    alone, 0 failed; 300 runs with 8 busy-loop processes for load, 0 failed.
+  Checks: fmt exit 0; clippy -D warnings exit 0; `sh -c 'cargo test --workspace 2>&1'` exit 0 in
+  499 s, 223 passed, 0 failed, 0 ignored.

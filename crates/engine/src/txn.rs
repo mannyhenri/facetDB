@@ -594,7 +594,7 @@ mod tests {
         assert!(crashed.is_err());
         let (tx, rx) = mpsc::channel();
         let next = Arc::clone(&db);
-        std::thread::spawn(move || {
+        let second = std::thread::spawn(move || {
             let w = next.begin_write();
             let _ = tx.send(w.get("t0", &Value::Int(1)).unwrap());
         });
@@ -603,6 +603,8 @@ mod tests {
                 .expect("begin_write blocked after a panic"),
             None
         );
+        // The second writer drops its pin only after sending, so wait for it before counting pins.
+        second.join().unwrap();
         assert_eq!(db.last_durable(), Lsn(0));
         assert_eq!(pins(&db), []);
     }
