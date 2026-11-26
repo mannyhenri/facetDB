@@ -62,3 +62,17 @@ lives in `docs/progress/layout-contract.md`.
     cmp_values orders Null last. Recorded in docs/layout-contract.md.
   Checks: fmt exit 0; clippy -D warnings exit 0; `cargo test -p facet-core --lib` 59 passed;
   `sh -c 'cargo test --workspace 2>&1'` exit 0 in 543 s, 227 passed, 0 failed, 0 ignored (223 + 4).
+- 2026-11-26: T1 evidence on committed 69cf3eb (clean; no `facet-ac_` process before or after).
+  Each with NODE_TEST_CONTEXT unset:
+  - acceptance/layout-contract/ac-1-contract: exit 1 in 3 s. The doc test passes ("✔ AC-1:
+    docs/layout-contract.md quotes section 2 verbatim"); the compile test fails until T2 adds
+    facet_layouts::contract.
+  - cargo-workspace AC-1: exit 0 in 528 s (8 pass).
+  - core-data-types AC-1, AC-2, AC-3: exit 0 (AC-3 in 511 s, 5 pass).
+  - invariant-checkers AC-1 to AC-5: exit 0.
+  Guard: delta-store AC-4 exit 0 in 20 s, best 434.0 ns (< 1,000 ns), samples 434.0 and 454.2 ns,
+  load 4.95.
+  The full acceptance set and gates 0, 1 and 2 run at T4, after the last code task, as each gate
+  takes 10-25 minutes.
+  Verdict: T1 DONE · baseline n/a · final core types in place, 227 workspace tests pass, AC-1's doc
+  check passes · task target NOT APPLICABLE · commit 69cf3eb.
