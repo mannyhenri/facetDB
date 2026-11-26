@@ -226,3 +226,9 @@ state lives in `docs/progress/snapshot-property-test.md`.
   passed, 0 failed". Verdict: T3 DONE · baseline 1 failure in 300 runs (and FAIL every time with a
   100 ms delay) · final 0 in 300, 0 in 300 under load, pass with the delay · AC-4 462.0 ns · task
   target NOT APPLICABLE · commit 5f49edc.
+- 2026-11-26: T4 start and build — the build summary. Starting commit 9ae6a36. Documentation only
+  (no TASK_TARGET). Wrote `todos/snapshot-property-test/build-summary.md` in the format of
+  `todos/delta-trim/build-summary.md`: what was built (T1-T3), results, decisions taken on the
+  person's behalf, known gaps. Every file:line citation in it checked with `sed -n` against the
+  tree (one fixed: the writer-view doc comment starts at txn.rs:242). No code changed since
+  5f49edc, whose full TESTS run is the T3 evidence above.
