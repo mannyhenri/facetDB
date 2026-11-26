@@ -250,3 +250,7 @@ state lives in `docs/progress/snapshot-property-test.md`.
     txn.rs:441 and watermark.rs:312-316 cannot fail falsely on a correct engine.
   - Metrics: no metric-bearing task. Guard delta-store AC-4: 452.3 ns (T1), 462.0 ns (T3), 453.2
     ns now; under 1,000 ns.
+- 2026-11-26: Audit gate re-run finished (started on clean 3e67f04; HEAD d4e6165 at the end,
+  docs-only between; clean; no orphan test binaries): `./run_gates.sh 0` exit 0 in 1539 s, "phase
+  0: PASS"; `./run_gates.sh 1` exit 0 in 614 s, "phase 1: PASS"; `./run_gates.sh 2` exit 0 in
+  627 s, "phase 2: PASS"; each "cargo test: 223 passed, 0 failed". Goal Gate (retry): PASS.
