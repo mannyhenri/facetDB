@@ -199,3 +199,22 @@ lives in `docs/progress/layout-contract.md`.
   Checks: fmt exit 0; clippy -D warnings exit 0; `cargo test -p facet-layouts` 12 unit tests and 2
   doctests pass; `sh -c 'cargo test --workspace 2>&1'` exit 0 in 548 s, 242 passed, 0 failed, 0
   ignored (237 + 5).
+- 2026-11-26: T4 evidence on committed e5d6df4 (clean; no `facet-ac_` process at the start; load
+  122 at the start from another session, 9 later). TESTS run (`lc-tests.sh`), each acceptance file
+  on its own with NODE_TEST_CONTEXT unset:
+  - fmt exit 0; clippy exit 0; `cargo test --workspace` exit 0 in 501 s, 242 passed, 0 failed, 0
+    ignored.
+  - The five locked layout-contract tests:
+    - ac-1-contract: exit 0 in 4 s (2 pass);
+    - ac-2-batches: exit 0 in 4 s;
+    - ac-3-bid-none: exit 0 in 3 s;
+    - ac-4-watermark: exit 0 in 4 s;
+    - ac-5-fragments: exit 0 in 5 s.
+    All are far below NeonCore's 300 s.
+  - Guard: delta-store AC-4 best 466.2 ns (< 1,000 ns).
+  - When this step was reported, 51 of the 66 acceptance files had finished with no failure,
+    cargo-workspace AC-1 included (8 pass). run-gates-script AC-2 was running, and gates 0, 1 and
+    2 had not started. Their results go in the next entry.
+  Verdict: T4 DONE · baseline n/a · final the reference layout answers point get, key range,
+  filter and aggregate and passes the conformance suite; all five locked tests pass; 242
+  workspace tests pass · task target NOT APPLICABLE · commit e5d6df4.
