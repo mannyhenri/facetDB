@@ -155,3 +155,12 @@ state lives in `docs/progress/snapshot-property-test.md`.
   1481 s, "phase 0: PASS", and `./run_gates.sh 1` exit 0 in 572 s, "phase 1: PASS". HEAD stayed
   49bd684 with a clean tree; no orphans at the end. Each gate now takes about 10 minutes more,
   because its `cargo test --workspace` runs the property test's 10,000 cases in debug.
+- 2026-11-25: Acceptance set on the clean tree at 82fbcda, each file on its own: 60 of 61 files
+  exit 0, among them snapshot-property-test AC-1 (2 pass) and AC-3 (2 pass). The one failure was
+  run-gates-script AC-2b (1046 s): in its fresh clone, gate 0's `cargo test --workspace` check
+  FAILed. Its assertion message carries no gate output, so the failing test is unknown. It did not
+  come back: `cargo test --workspace` in a fresh clone exit 0 (223 passed, 0 failed); two exact
+  repeats of AC-2b (fresh clone, the injected file, offline `./run_gates.sh 0`) each exit 1 with
+  only the injected file FAIL, "cargo test: 223 passed, 0 failed", "phase 0: FAIL (1 of 20 checks
+  failed)", about 1530 s each; and the locked AC-2 file re-run exit 0 (AC-2a 105 s, AC-2b 1537 s,
+  2 pass, 0 fail). No orphan test binaries. Recorded as an intermittent failure of unknown cause.
