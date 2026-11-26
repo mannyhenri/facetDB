@@ -217,3 +217,12 @@ state lives in `docs/progress/snapshot-property-test.md`.
     alone, 0 failed; 300 runs with 8 busy-loop processes for load, 0 failed.
   Checks: fmt exit 0; clippy -D warnings exit 0; `sh -c 'cargo test --workspace 2>&1'` exit 0 in
   499 s, 223 passed, 0 failed, 0 ignored.
+- 2026-11-26: T3 evidence on committed 5f49edc (clean before and after; no `facet-ac_` process
+  before or after; load 3.80 at the start). fmt exit 0; clippy exit 0; `cargo test --workspace`
+  exit 0 in 466 s, 223 passed, 0 failed, 0 ignored. All 61 `acceptance/*/*.test.mjs` files exit 0,
+  each on its own with NODE_TEST_CONTEXT unset; delta-store AC-4 best 462.0 ns (2 pass, 0 fail).
+  `./run_gates.sh 0` exit 0 in 1478 s, "phase 0: PASS"; `./run_gates.sh 1` exit 0 in 575 s,
+  "phase 1: PASS"; `./run_gates.sh 2` exit 0 in 595 s, "phase 2: PASS"; each "cargo test: 223
+  passed, 0 failed". Verdict: T3 DONE · baseline 1 failure in 300 runs (and FAIL every time with a
+  100 ms delay) · final 0 in 300, 0 in 300 under load, pass with the delay · AC-4 462.0 ns · task
+  target NOT APPLICABLE · commit 5f49edc.
