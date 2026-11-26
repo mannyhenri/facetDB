@@ -188,3 +188,11 @@ state lives in `docs/progress/snapshot-property-test.md`.
   - Doc notes: the Contract (line 24) says "a newest commit" subjected "Phase 2: gate passed"; AC-3
     takes the newest such commit in HEAD's history. Line 109's citation `scripts/run-gates.test.mjs:248`
     was right before T2's edit; that assertion is now at line 284.
+- 2026-11-26: Load (retry). The Goal Gate of run 17 FAILed: `./run_gates.sh 1` exit 1 on the
+  racy unit test `txn::tests::a_panic_with_the_writer_open_frees_the_writer_slot`
+  (crates/engine/src/txn.rs:607), see the Audit entry above. The launch context also requires
+  `todos/snapshot-property-test/build-summary.md`, which does not exist. The person said "retry
+  now" after the fix was proposed. State kept: T1 and T2 DONE. Added T3 (fix the test's race, test
+  code only, proven by repeated runs, then the full TESTS set with gates 0, 1 and 2 PASS) and T4
+  (the build summary). HEAD 1b09c72, clean. TESTS, METRIC and MEASURE unchanged from the first
+  load: no metric to optimise; guard delta-store AC-4 under 1,000 ns.
