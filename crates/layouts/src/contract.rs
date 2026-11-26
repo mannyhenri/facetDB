@@ -17,6 +17,8 @@ pub enum LayoutError {
     BadRow(RowError),
     /// The fragment names a column the table does not have.
     BadColumn(ColId),
+    /// A sum over this column does not fit in an `Int`.
+    Overflow(ColId),
 }
 
 impl fmt::Display for LayoutError {
@@ -39,6 +41,7 @@ impl fmt::Display for LayoutError {
                     c.0
                 )
             }
+            LayoutError::Overflow(c) => write!(f, "the sum of column {} overflows Int", c.0),
         }
     }
 }
@@ -206,6 +209,7 @@ mod tests {
             LayoutError::Unsupported,
             LayoutError::BadRow(row_error),
             LayoutError::BadColumn(ColId(9)),
+            LayoutError::Overflow(ColId(1)),
         ];
         for e in &all {
             let want = match e {
@@ -215,6 +219,7 @@ mod tests {
                 LayoutError::BadColumn(_) => {
                     "the fragment names column 9, which the table does not have"
                 }
+                LayoutError::Overflow(_) => "the sum of column 1 overflows Int",
             };
             assert!(e.to_string().starts_with(want), "{e:?}: {e}");
         }

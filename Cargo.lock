@@ -329,6 +329,7 @@ version = "0.1.0"
 dependencies = [
  "facet-core",
  "facet-delta",
+ "proptest",
 ]
 
 [[package]]

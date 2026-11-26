@@ -154,3 +154,48 @@ lives in `docs/progress/layout-contract.md`.
   Verdict: T3 DONE · baseline n/a · final the conformance suite runs, its batch invariant test
   passes, and the reference layout passes the suite's watermark rules; 237 workspace tests pass;
   the locked AC-4 waits for T4's scan · task target NOT APPLICABLE · commit d4d1627.
+- 2026-11-26: T4 start — reference layout reads. Starting commit 73c2fed. Development only (no
+  TASK_TARGET). Requirements: ReferenceLayout scan and bid for point get, key range, filter and
+  aggregate; nearest neighbours bids None and its scan is an error; scan emits batches of at least
+  BATCH_ROWS rows while that many remain, never empty; the reference layout passes the full
+  conformance suite for all four kinds, on fixed batches and on a proptest of random batches and
+  fragments; locked AC-2, AC-3, AC-4 and AC-5 pass. Needs a ColumnBatch built from column types
+  rather than a Schema, because a grouped aggregate's first column may be Null and a projection
+  may leave out the key.
+- 2026-11-26: T4 build.
+  - Tests first (`cargo test -p facet-layouts --lib`: no LayoutError::Overflow; core:
+    ColumnBatch::from_columns not found):
+    - the full suite on fixed batches: 2,500 rows, updates and deletes across batch boundaries,
+      skipped LSNs; 41 fragments covering every kind, inverted and empty ranges, a filter on the
+      nullable column, every aggregate function with and without filter and group-by;
+    - a proptest (256 cases, no failure persistence) of random batches and fragments through
+      conformance::run;
+    - the bid rules (exact, recall 1.0, ordered by the key except aggregates, millis in proportion
+      to rows read); refusals (nearest neighbours, sum over Str, a missing column in a projection,
+      predicate, aggregate or group-by); a sum overflow;
+    - in core, ColumnBatch::from_columns over a nullable first column, a mismatch, a short row and
+      a Null in a non-nullable column.
+  - facet-core: ColumnBatch::from_columns(&[Column], rows) builds a batch from a column list, with
+    no key required; from_rows(schema, rows) now calls it. Schema::validate and from_columns share
+    one validate_row.
+  - crates/layouts/src/reference.rs:
+    - check refuses nearest neighbours, a sum over a non-numeric column and unknown columns.
+    - answer computes get, range (an inverted or empty range is empty, since BTreeMap::range would
+      panic), filter (Predicate::holds) and aggregate (groups in a BTreeMap by value, nulls
+      skipped, checked Int sums).
+    - scan chunks the answer into batches of BATCH_ROWS rows.
+    - bid is millis = 0.0001 ms × rows read.
+  - crates/layouts/src/contract.rs gains LayoutError::Overflow(ColId).
+  - docs/layout-contract.md records: bad column, non-numeric sum and overflow errors; group order
+    is not part of the contract (value order here); deleting an absent key is not an error; the
+    reference layout's bids.
+  - Proof: broken copies of the reference layout, each caught by the suite's tests (cargo test -p
+    facet-layouts --lib):
+    - batches of 1,000 rows;
+    - the filter ignored;
+    - Null values counted in aggregates;
+    - deletes ignored;
+    - the empty-range guard removed.
+  Checks: fmt exit 0; clippy -D warnings exit 0; `cargo test -p facet-layouts` 12 unit tests and 2
+  doctests pass; `sh -c 'cargo test --workspace 2>&1'` exit 0 in 548 s, 242 passed, 0 failed, 0
+  ignored (237 + 5).

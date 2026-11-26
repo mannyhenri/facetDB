@@ -157,25 +157,30 @@ impl Schema {
 
     /// Checks that `row` has one fitting value per column, reporting the first mismatch.
     pub fn validate(&self, row: &Row) -> Result<(), RowError> {
-        let values = row.values();
-        if values.len() != self.columns.len() {
-            return Err(RowError::Arity {
-                expected: self.columns.len(),
-                actual: values.len(),
+        validate_row(&self.columns, row)
+    }
+}
+
+/// Checks that `row` has one value per entry of `columns`, each fitting its column.
+pub(crate) fn validate_row(columns: &[Column], row: &Row) -> Result<(), RowError> {
+    let values = row.values();
+    if values.len() != columns.len() {
+        return Err(RowError::Arity {
+            expected: columns.len(),
+            actual: values.len(),
+        });
+    }
+    for (i, (c, v)) in columns.iter().zip(values).enumerate() {
+        if !v.fits(c.data_type, c.nullable) {
+            return Err(RowError::Mismatch {
+                column: ColId(i as u32),
+                expected: c.data_type,
+                nullable: c.nullable,
+                actual: v.data_type(),
             });
         }
-        for (i, (c, v)) in self.columns.iter().zip(values).enumerate() {
-            if !v.fits(c.data_type, c.nullable) {
-                return Err(RowError::Mismatch {
-                    column: ColId(i as u32),
-                    expected: c.data_type,
-                    nullable: c.nullable,
-                    actual: v.data_type(),
-                });
-            }
-        }
-        Ok(())
     }
+    Ok(())
 }
 
 #[cfg(test)]

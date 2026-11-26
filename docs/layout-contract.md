@@ -78,7 +78,7 @@ The later feature "Statistics maintained from the log" fills it in.
   changes nothing.
 - LSNs may skip values, because other tables commit in between.
 - One layout holds one table (one `Schema`); a `ChangeBatch` is per table.
-- Updates carry the full new row; deletes carry the key.
+- Updates carry the full new row; deletes carry the key. Deleting a key that is not there is not an error.
 - Checking a watermark against the log's last durable LSN is the background applier's job.
 
 ### What scan returns
@@ -93,11 +93,18 @@ The later feature "Statistics maintained from the log" fills it in.
   without a group-by. `count` counts non-null values and returns `Int`. `sum` of an `Int` column
   is `Int`, and of a `Float` column is `Float`. With no input rows, `count` is 0 and `sum`, `min`
   and `max` are `Null`; with a group-by, no input means no rows.
+- Group order is not part of the contract; the reference layout returns groups in value order
+  (`cmp_values`, so a `Null` group comes last).
+- A `sum` of `Int` values that overflows is an error (`LayoutError::Overflow`), never a wrapped
+  value.
 
 ### bid
 
 - `bid` returns `None` for a fragment the layout cannot answer, and the layout's `scan` of it
   returns an error.
+- A fragment that names a column the table does not have gets no bid, and its scan fails with
+  `LayoutError::BadColumn`. A `sum` over a column that is not `Int` or `Float` gets no bid, and
+  its scan fails with `LayoutError::Unsupported`.
 - Otherwise it returns predicted milliseconds, whether the answer is exact, its expected recall,
   and the column the answer is ordered by.
 - Real costs (calibration at startup, layout bids, plan selection) come with the planner features.
@@ -106,6 +113,9 @@ The later feature "Statistics maintained from the log" fills it in.
 
 - `facet_layouts::reference::ReferenceLayout` implements the contract with rows in a sorted map. It
   answers point get, key range, filter and aggregate, and bids `None` for nearest neighbours.
+  Its bids are exact with recall 1.0, ordered by the primary key for point get, key range and
+  filter (no order for an aggregate), and their `millis` is a fixed 0.0001 ms per row read (one
+  row for a point get, every row otherwise) until cost calibration exists.
 - The conformance suite in `facet-layouts` checks any layout against a plain in-memory replay:
   every fragment kind it claims to answer, its batch sizes, and `apply`'s watermark rules.
 - The reference layout passes it, and the row, column and vector layouts must run it too.
