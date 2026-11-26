@@ -107,3 +107,42 @@ lives in `docs/progress/layout-contract.md`.
   does not use, so the difference is run-to-run noise.
   Verdict: T2 DONE · baseline n/a · final the contract compiles as section 2 writes it, locked
   AC-1 passes, 231 workspace tests pass · task target NOT APPLICABLE · commit 1d6630a.
+- 2026-11-26: T3 start — conformance suite and watermark. Starting commit 17b42fe. Development
+  only (no TASK_TARGET). Requirements:
+  - crates/layouts/src/conformance.rs (test-only, so every layout in facet-layouts can run it): a
+    plain replay oracle kept independent of the reference layout (a sorted Vec, not a BTreeMap);
+    `check_stream`, which runs every scan's batch sizes through check_batch_sizes and compares its
+    rows with the oracle; the watermark rules (start at Lsn(0), equal and older LSNs refused with
+    nothing changed, skipped LSNs accepted); and kinds a layout does not claim must bid None and
+    fail to scan.
+  - The 1,024-row batch invariant test is written first, against hand-built streams, before any
+    scan code exists.
+  - crates/layouts/src/reference.rs: ReferenceLayout::new(schema), rows in a BTreeMap keyed by
+    primary key, apply (validates every row and the LSN before changing anything) and watermark.
+    Until T4 it answers no fragment kind.
+  - Locked AC-4 passes.
+- 2026-11-26: T3 build.
+  - Tests first, before any scan code. crates/layouts/src/conformance.rs held only its tests:
+    the batch invariant test `a_stream_passes_only_with_full_batches_and_the_oracles_rows`, which
+    feeds check_stream hand-built streams ([1024, 1024, 452] ok; [1000, …], 1 row each, [1024,
+    1024, 451, 1], an empty batch, wrong rows, a missing row and a failed batch all refused); the
+    unordered compare; the oracle on the scope's fixed case (sum 780) and its edges; and doubles
+    that each break one watermark rule. `cargo test -p facet-layouts --lib` failed to compile (26
+    errors). reference.rs then held only its tests: 2 errors (ReferenceLayout undefined).
+  - crates/layouts/src/conformance.rs (`#[cfg(test)] mod conformance`):
+    - Oracle: rows in a Vec sorted by key, with its own predicate, range and aggregate code; only
+      cmp_values is shared.
+    - check_stream: check_batch_sizes, then the rows, ordered or unordered.
+    - check_watermark, plus checks that unclaimed kinds bid None and fail to scan.
+    - run(make, kinds, batches, fragments). Kind is Get, Range, Filter or Aggregate; nearest
+      neighbours has no oracle yet, so the suite only checks that it is refused.
+  - crates/layouts/src/reference.rs: ReferenceLayout::new(schema); rows in a BTreeMap<Key, Row>
+    with Key ordered by cmp_values; apply checks the LSN and validates every row before changing
+    anything (Stale, BadRow), applies inserts and updates, then deletes. Until T4, scan is
+    Unsupported and bid None.
+  - Decision: deleting an absent key is not an error; the oracle and the reference layout agree.
+  - Correction to the progress table: the locked AC-4 checks that rows are unchanged with a full
+    scan, so it passes only once T4 adds scan. T3 proves the watermark rules through the suite.
+  Checks: fmt exit 0; clippy -D warnings exit 0; `cargo test -p facet-layouts` 8 unit tests and 2
+  doctests pass; `sh -c 'cargo test --workspace 2>&1'` exit 0 in 539 s, 237 passed, 0 failed, 0
+  ignored (231 + 6).
