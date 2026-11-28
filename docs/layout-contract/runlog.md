@@ -255,3 +255,23 @@ lives in `docs/progress/layout-contract.md`.
   kept: T1-T4 DONE. Added T5 (the engine fix, proven with a forced delay and repeated runs, then
   TESTS with gates 0, 1 and 2 PASS) and T6 (the build summary, plus the stale CLAUDE.md:31 and :115).
   TESTS, METRIC and MEASURE are unchanged.
+- 2026-11-28: T5 start — the commit pin race. Starting commit cce36a8. Development only (no
+  TASK_TARGET). Acceptance: a committed writer's pin is gone before any waiter can observe the
+  commit as applied, so an advance woken by it trims to its full watermark; the delta-trim test
+  `an_advance_and_a_reader_wait_for_a_durable_commit_to_be_applied` fails every time with a
+  forced delay before the fix and passes after, and passes hundreds of repeated runs, with load
+  too; then TESTS with gates 0, 1 and 2 PASS on a committed tree.
+- 2026-11-28: T5 build.
+  - Reproduced. A temporary 50 ms sleep after `applied_changed.notify_all()` in WriteTxn::commit
+    (reverted, never committed) made `facet_engine-… --exact
+    watermark::tests::an_advance_and_a_reader_wait_for_a_durable_commit_to_be_applied` fail 20 of
+    20 runs, left (5, 1), right (6, 0). Without the sleep: 8 of 300 (audit entry).
+  - Fix (crates/engine/src/txn.rs, WriteTxn::commit): after the apply, `drop(self)` releases the
+    writer's pin and the writer slot before `applied` is set and waiters are notified. Safe
+    because begin_read and begin_write wait until the commit is applied (txn.rs:311, :320), so a
+    transaction that begins in between still sees it. Keeping fewer versions pinned changes no read:
+    a finished writer no longer holds a trim at its old snapshot.
+  - After the fix: with the same 50 ms sleep, 0 of 20 failed. 300 runs alone: 0 failed. 300 runs
+    with 8 busy loops for load: 0 failed. facet-engine lib: 20 passed.
+  Checks: fmt exit 0; clippy -D warnings exit 0; `sh -c 'cargo test --workspace 2>&1'` exit 0 in
+  520 s, 242 passed, 0 failed, 0 ignored.

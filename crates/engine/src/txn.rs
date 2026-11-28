@@ -274,6 +274,10 @@ impl WriteTxn<'_> {
             &logged,
         )
         .expect("every write was checked against the snapshot this writer holds");
+        // Release this writer's pin (and the writer slot) before anyone can see the commit as
+        // applied: an advance woken by it must not find the finished writer's snapshot still
+        // pinned. A writer or reader that begins meanwhile waits for the apply.
+        drop(self);
         *lock(&db.applied) = lsn;
         db.applied_changed.notify_all();
         Ok(lsn)
