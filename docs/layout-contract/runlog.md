@@ -316,3 +316,13 @@ lives in `docs/progress/layout-contract.md`.
   - Review: todos/layout-contract/build-summary.md now exists; CLAUDE.md no longer says the
     contract types do not exist. Still open, by design: a predicate value is not type-checked
     against its column (crates/core/src/fragment.rs:47).
+- 2026-11-28: TESTS run on faf21c9 (`lc-tests.sh`) finished at 16:24, all green. It started at
+  11:05 on a clean faf21c9. The docs-only commits 803ef82, 33606e7 and 6148eea landed during the
+  run; `git diff --stat faf21c9 6148eea -- crates acceptance Cargo.toml Cargo.lock run_gates.sh
+  scripts` is empty, so the code tested is HEAD's code.
+  - fmt exit 0; clippy exit 0; `cargo test --workspace` exit 0, 242 passed, 0 failed, 0 ignored.
+  - Acceptance: 66 of 66 files exit 0, 0 failing (the five locked layout-contract files 3-4 s
+    each); delta-store AC-4 best 452.1 ns.
+  - `./run_gates.sh 0` exit 0 in 1529 s, `1` exit 0 in 612 s, `2` exit 0 in 638 s: each PASS,
+    cargo test 242 passed, 0 failed.
+  - No `facet-ac_` process left afterwards; tree clean at the end.
