@@ -248,3 +248,10 @@ lives in `docs/progress/layout-contract.md`.
       compares with cmp_values, so `a < 0.5` on an Int column matches every row (Int ranks below
       Float). This follows the spec ("values compare with cmp_values"), but it is surprising, and
       check() in crates/layouts/src/reference.rs does not refuse it.
+- 2026-11-28: Load (retry). The Goal Gate FAILed on: gate 0's failure, the race behind it
+  (crates/engine/src/txn.rs:278-279, see the audit above), and the missing
+  todos/layout-contract/build-summary.md. The person said "go ahead and continue" after the
+  recommended fix was proposed: release the writer's pin before notifying applied_changed. State
+  kept: T1-T4 DONE. Added T5 (the engine fix, proven with a forced delay and repeated runs, then
+  TESTS with gates 0, 1 and 2 PASS) and T6 (the build summary, plus the stale CLAUDE.md:31 and :115).
+  TESTS, METRIC and MEASURE are unchanged.
