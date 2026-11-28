@@ -275,3 +275,13 @@ lives in `docs/progress/layout-contract.md`.
     with 8 busy loops for load: 0 failed. facet-engine lib: 20 passed.
   Checks: fmt exit 0; clippy -D warnings exit 0; `sh -c 'cargo test --workspace 2>&1'` exit 0 in
   520 s, 242 passed, 0 failed, 0 ignored.
+- 2026-11-28: T5 evidence on committed faf21c9 (clean; no `facet-ac_` process at the start; load
+  4.90). TESTS run (`lc-tests.sh`), each acceptance file on its own with NODE_TEST_CONTEXT unset:
+  fmt exit 0; clippy exit 0; `cargo test --workspace` exit 0 in 516 s, 242 passed, 0 failed, 0
+  ignored. The five locked layout-contract tests exit 0 in 3-4 s each; delta-store AC-4 best 452.1
+  ns. When this step was reported, 51 of the 66 acceptance files had finished with no failure;
+  run-gates-script AC-2 was running, and gates 0, 1 and 2 had not started. Their results go in the
+  next entry.
+  Verdict: T5 DONE · baseline 8 failures in 300 runs (and 20 of 20 with a 50 ms delay after the
+  notify) · final 0 in 300, 0 in 300 under load, 0 of 20 with the delay · AC-4 452.1 ns · task
+  target NOT APPLICABLE · commit faf21c9.
