@@ -297,3 +297,22 @@ lives in `docs/progress/layout-contract.md`.
   committed; code is unchanged since faf21c9.
   Verdict: T6 DONE · baseline n/a · final build summary written, CLAUDE.md current · task target
   NOT APPLICABLE.
+- 2026-11-28: Audit (Verify Coverage and Evidence, retry), HEAD 33606e7 (code identical to faf21c9).
+  - Coverage: T1 DONE (69cf3eb), T2 (1d6630a), T3 (d4d1627), T4 (e5d6df4), T5 (faf21c9), T6
+    (803ef82). 6/6 done, 0 skipped, 0 blocked, 0 outstanding; one task commit each, the rest
+    evidence-only docs commits and the locked tests (ac99f36).
+  - TESTS on faf21c9 (`lc-tests.sh`, clean tree, load 3-5):
+    - finished: fmt exit 0; clippy exit 0; `cargo test --workspace` exit 0 in 516 s, 242 passed, 0
+      failed, 0 ignored; the five locked layout-contract tests exit 0 in 3-4 s each; delta-store
+      AC-4 best 452.1 ns; 51 of 66 acceptance files exit 0, none failing.
+    - not finished when this step had to be reported: run-gates-script AC-2 (82 minutes so far,
+      against about 27 before; the machine was disk-bound, `cargo metadata` in state U, another
+      project's cargo nextest running), the last 14 acceptance files, and gates 0, 1 and 2. These
+      are NOT counted as passed.
+  - The run-1 gate 0 failure is fixed in T5: the delta-trim test failed 20 of 20 with a forced
+    delay before the fix and 0 of 20 after, then 0 of 300 alone and 0 of 300 under load (T5
+    entries).
+  - Metrics: no metric-bearing task. Guard, delta-store AC-4: 434.0 ns (T1) → 452.1 ns (faf21c9).
+  - Review: todos/layout-contract/build-summary.md now exists; CLAUDE.md no longer says the
+    contract types do not exist. Still open, by design: a predicate value is not type-checked
+    against its column (crates/core/src/fragment.rs:47).
