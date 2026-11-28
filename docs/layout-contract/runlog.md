@@ -285,3 +285,15 @@ lives in `docs/progress/layout-contract.md`.
   Verdict: T5 DONE · baseline 8 failures in 300 runs (and 20 of 20 with a 50 ms delay after the
   notify) · final 0 in 300, 0 in 300 under load, 0 of 20 with the delay · AC-4 452.1 ns · task
   target NOT APPLICABLE · commit faf21c9.
+- 2026-11-28: T6 — build summary and docs. Starting commit 02c2bd6. Documentation only (no
+  TASK_TARGET).
+  - todos/layout-contract/build-summary.md: what was built (T1-T5), results, every decision taken
+    on the person's behalf, and known gaps. Every file:line citation in it was taken from `grep
+    -n` on the final code (after faf21c9, the last code commit).
+  - CLAUDE.md: the line saying Fragment, Bid, Stats and Layout do not exist now describes where
+    they live and the spec; the caveat about crates/core/src/lib.rs naming a missing type is
+    updated; the core import list names the new core types.
+  The TESTS run on faf21c9 was still in its acceptance files (before the gates) when this was
+  committed; code is unchanged since faf21c9.
+  Verdict: T6 DONE · baseline n/a · final build summary written, CLAUDE.md current · task target
+  NOT APPLICABLE.

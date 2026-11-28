@@ -21,14 +21,14 @@ Facet stores every change once in an ordered log and maintains several physical 
 
 ## Core types
 
-- Shared types live in `crates/core/src/` (one private module per type) and are re-exported from `lib.rs`: import them as `facet_core::{Lsn, Value, DataType, ColId, Column, Schema, Row, ChangeBatch, ColumnBatch, ColumnData, Bitmap, BATCH_ROWS}`. Never use a module path, except the public `facet_core::invariants` module (see Invariant checkers).
+- Shared types live in `crates/core/src/` (one private module per type) and are re-exported from `lib.rs`: import them as `facet_core::{Lsn, Value, DataType, ColId, Column, Schema, Row, ChangeBatch, ColumnBatch, ColumnData, Bitmap, BATCH_ROWS, Fragment, Predicate, CmpOp, AggFunc, Stats, ColumnStats}`. Never use a module path, except the public `facet_core::invariants` module (see Invariant checkers).
 - `Lsn(pub u64)` is a newtype (`Lsn::ZERO`, `next()`). `ColId(pub u32)` is a column's position in the schema.
 - `Value` has `Int(i64)`, `Float(f64)`, `Str(String)`, `Bytes(Vec<u8>)`, `Vector(Vec<f32>)` and `Null`. It derives `PartialEq` only, with no `Eq`/`Ord`/`Hash`, because of the `f64`. Do not use it as a `HashMap`/`BTreeMap` key; `Row`, `ChangeBatch` and `ColumnBatch` inherit this. `Value::fits(DataType, nullable)` is the single type check.
 - A `Schema` has exactly one primary-key column, which is non-nullable `Int`, `Str` or `Bytes`. `Schema::new` returns `Result` and enforces this.
 - In a `ChangeBatch`, every update carries the full new row (matched by its key) and every delete carries only the primary-key `Value`. One `ChangeBatch` has one `Lsn`.
 - `ColumnBatch` keeps one typed array per column. Vectors are one flat `Vec<f32>` of `len × dim`, and null slots hold placeholders. The per-column **validity** bitmaps (nulls) are separate from the one **selection** bitmap (one bit per row). `to_rows()` returns selected rows only, and `selection_mut()` can flip bits but not replace the bitmap.
 - `BATCH_ROWS = 1024` is the target batch size. Calls across the layout contract carry at least 1,024 rows when that many are available, and `ColumnBatch` has no row cap.
-- `Fragment`, `Bid`, `Stats` and the `Layout` trait do not exist yet; they come with the "Layout contract" feature (Phase 3). Details and rationale: `docs/solutions/core-data-types.md`.
+- The layout contract (Phase 3) is specified in `docs/layout-contract.md` and does not change without it. `Fragment` (with `Predicate`, `CmpOp`, `AggFunc`) and `Stats` (with `ColumnStats`) are core types; `Layout`, `Bid`, `LayoutError`, `BatchStream` and its `Result` alias are in `facet_layouts::contract`. Every layout in facet-layouts runs the test-only conformance suite (`crates/layouts/src/conformance.rs`); `facet_layouts::reference::ReferenceLayout` is the yardstick. Core types' rationale: `docs/solutions/core-data-types.md`.
 
 ## Invariant checkers
 
@@ -112,6 +112,6 @@ Facet stores every change once in an ordered log and maintains several physical 
   This recurred in core-data-types: "do not open a PR / do not push, NeonCore does" versus the Review step opening PR #2 and the Compound step saying "commit and push".
   It recurred again in invariant-checkers: the Review brief said "open a PR titled …" and Compound said "commit and push", against "Your branch: do NOT open a PR, NeonCore pushes". Nothing was pushed and no PR was opened, and each report named the conflict.
 - Brief assumptions about branch state go stale. The core-data-types brief said "PR #1 is not merged, branch from feature/cargo-workspace", but PR #1 had merged before work started. Check with `gh pr view <n> --json state,baseRefName` before choosing a base or a PR target.
-- Locked acceptance tests can pin prose. The cargo-workspace test requires the facet-core crate doc to name `Fragment` (`acceptance/cargo-workspace/ac-1-scaffold-runs.test.mjs:143`), so `crates/core/src/lib.rs:2` mentions a type that does not exist yet. Keep it until the Layout contract feature adds `Fragment`. When writing a new locked test, avoid asserting wording a later feature will want to change.
+- Locked acceptance tests can pin prose. The cargo-workspace test requires the facet-core crate doc to name `Fragment` (`acceptance/cargo-workspace/ac-1-scaffold-runs.test.mjs:143`), so `crates/core/src/lib.rs:1-2` must keep naming it (it now exists, since the Layout contract feature). When writing a new locked test, avoid asserting wording a later feature will want to change.
 - NeonCore's MCP tools (`neoncore_submit_goal_pilot`, `neoncore_report_step_done`) have not been available in these sessions; the documented curl fallback works. Build the JSON body with a short Python script and post it with `-d @file`, because shell-quoting multi-line results breaks.
 - NeonCore gates may cite `docs/WORK-STANDARD.md`, which is not in this repo. Apply the criteria stated in the gate prompt itself, and say so in the verdict.
