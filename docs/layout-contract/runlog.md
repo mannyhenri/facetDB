@@ -326,3 +326,7 @@ lives in `docs/progress/layout-contract.md`.
   - `./run_gates.sh 0` exit 0 in 1529 s, `1` exit 0 in 612 s, `2` exit 0 in 638 s: each PASS,
     cargo test 242 passed, 0 failed.
   - No `facet-ac_` process left afterwards; tree clean at the end.
+- 2026-11-29: Develop and Optimize (run 3, step a1f03a24), HEAD 0f3ce59. ALL TASKS COMPLETE:
+  `grep -c '| DONE |' docs/progress/layout-contract.md` -> 6; TODO/BLOCKED/SKIPPED -> 0. Nothing
+  built or measured in this dispatch; the last TESTS and MEASURE results are the faf21c9 run above
+  (all green, AC-4 452.1 ns).
