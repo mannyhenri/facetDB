@@ -330,3 +330,15 @@ lives in `docs/progress/layout-contract.md`.
   `grep -c '| DONE |' docs/progress/layout-contract.md` -> 6; TODO/BLOCKED/SKIPPED -> 0. Nothing
   built or measured in this dispatch; the last TESTS and MEASURE results are the faf21c9 run above
   (all green, AC-4 452.1 ns).
+- 2026-11-29: Audit (Verify Coverage and Evidence, run 3, step 4784ac0f), HEAD c8156a3.
+  - Coverage: 6/6 done (T1 69cf3eb, T2 1d6630a, T3 d4d1627, T4 e5d6df4, T5 faf21c9, T6 803ef82),
+    0 skipped, 0 blocked, 0 outstanding; one `[Tn]` commit each.
+  - `git diff --stat faf21c9 HEAD -- crates acceptance Cargo.toml Cargo.lock run_gates.sh scripts
+    rust-toolchain.toml` is empty: the code is the code the full TESTS run passed on (2dc2e85
+    entry: 66/66 acceptance files, ./run_gates.sh 0, 1, 2 PASS).
+  - Re-run on HEAD c8156a3 (clean tree, load 4.9, no `facet-ac_` before or after): fmt exit 0;
+    clippy exit 0; `cargo test --workspace` exit 0 in 515 s, 242 passed, 0 failed, 0 ignored; the
+    five locked layout-contract tests exit 0 in 3, 4, 3, 3, 4 s.
+  - Metrics: no metric-bearing task. Guard, delta-store AC-4: 434.0 ns (T1) → 452.1 ns (faf21c9),
+    under 1,000.
+  - Issues: none.
