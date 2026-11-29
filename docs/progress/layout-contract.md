@@ -23,3 +23,4 @@ Branch: feature/layout-contract, created from feature/snapshot-property-test.
 - 2026-11-28: retry after the Goal Gate FAIL (gate 0 failed on a racy delta-trim test; build summary missing). T1–T4 stay DONE; T5 and T6 added.
 - 2026-11-28: T5 done — a committed writer's pin and slot drop before the commit is marked applied; the delta-trim race no longer fails (0 of 600 runs).
 - 2026-11-28: T6 done — todos/layout-contract/build-summary.md written; CLAUDE.md updated for the contract.
+- 2026-11-29: loaded again for run 3 (step 5260c4d1). Statuses kept: T1–T6 DONE, 0 unfinished. The full TESTS run on faf21c9 finished all green (runlog entry, 2dc2e85).
