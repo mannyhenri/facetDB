@@ -42,8 +42,8 @@ delta store, the column view and the vector view). Locked acceptance tests:
   meaning as DeltaRead at S" for snapshots taken after a trim.
 - `DeltaStore::apply` was split into `stage` + `apply`, and `validate` reuses `stage`, so commit
   and apply cannot disagree. `apply`'s behaviour is unchanged.
-- A commit holds the writer mutex across the log append, so concurrent commits do not share a
-  group-commit sync. Throughput is not a goal here (single writer, no speed target).
+- A commit holds the writer mutex across the log append, so no two concurrent commits use the
+  same group-commit sync. Throughput is not a goal here (single writer, no speed target).
 - `commit` panics (`expect`) if a validated batch fails to apply at the log's LSN: that cannot
   happen while `commit` is the only write path, and returning an error after the record is durable
   would leave the log ahead of the delta, with readers waiting forever.

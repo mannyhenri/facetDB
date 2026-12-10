@@ -82,6 +82,6 @@ and Phase 2 stack). Locked acceptance tests: `acceptance/single-writer-transacti
   (`crates/log/src/codec.rs:48`); the `Display` impls of `DbError` and `TxnError`
   (`database.rs:53`, `txn.rs:37`).
 - Crash atomicity of the catalogue write (temp file + rename) is not tested.
-- No throughput figure: commits hold the writer slot across the log write, so commits do not share
-  a group-commit sync. SyncMode::Full allows about 44 commits per second on this Mac; the Phase 8
+- No throughput figure: commits hold the writer slot across the log write, so no two commits use
+  the same group-commit sync. SyncMode::Full allows about 44 commits per second on this Mac; the Phase 8
   transaction benchmark will measure it.

@@ -266,7 +266,7 @@ mod tests {
     }
 
     /// Three tables out of id order (one with every kind of change, one empty batch, one delete
-    /// only), at a commit LSN the table batches do not share before encoding.
+    /// only), at a commit LSN that differs from the table batches' LSNs before encoding.
     fn commit() -> Commit {
         let mut a = ChangeBatch::new(Lsn(99));
         a.inserts = vec![order(1), order(2)];
