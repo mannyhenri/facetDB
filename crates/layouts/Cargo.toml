@@ -6,3 +6,6 @@ edition.workspace = true
 [dependencies]
 facet-core.workspace = true
 facet-delta.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

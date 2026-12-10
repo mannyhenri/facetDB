@@ -5,7 +5,7 @@ use std::ops::Deref;
 
 use crate::bitmap::Bitmap;
 use crate::row::Row;
-use crate::schema::{RowError, Schema};
+use crate::schema::{validate_row, Column, RowError, Schema};
 use crate::value::{DataType, Value};
 
 /// One column's values for every row of a batch. A null slot holds a placeholder
@@ -128,14 +128,19 @@ impl std::error::Error for BatchError {}
 impl ColumnBatch {
     /// Builds a batch from rows, all selected. Every row is validated against `schema`.
     pub fn from_rows(schema: &Schema, rows: &[Row]) -> Result<ColumnBatch, BatchError> {
+        ColumnBatch::from_columns(schema.columns(), rows)
+    }
+
+    /// Builds a batch with one column per entry of `columns`, from rows, all selected. Unlike a
+    /// schema, the list needs no key column, so it can describe a projection or an aggregate's
+    /// output (whose first column may hold a `Null` group). Every row is validated against it.
+    pub fn from_columns(columns: &[Column], rows: &[Row]) -> Result<ColumnBatch, BatchError> {
         for (i, row) in rows.iter().enumerate() {
-            schema
-                .validate(row)
-                .map_err(|error| BatchError { row: i, error })?;
+            validate_row(columns, row).map_err(|error| BatchError { row: i, error })?;
         }
-        let mut columns = Vec::with_capacity(schema.columns().len());
-        let mut validity = Vec::with_capacity(schema.columns().len());
-        for (c, column) in schema.columns().iter().enumerate() {
+        let mut data_columns = Vec::with_capacity(columns.len());
+        let mut validity = Vec::with_capacity(columns.len());
+        for (c, column) in columns.iter().enumerate() {
             let mut data = ColumnData::with_capacity(column.data_type, rows.len());
             let mut valid = Bitmap::all_set(rows.len());
             for (r, row) in rows.iter().enumerate() {
@@ -145,11 +150,11 @@ impl ColumnBatch {
                 }
                 data.push(value);
             }
-            columns.push(data);
+            data_columns.push(data);
             validity.push(valid);
         }
         Ok(ColumnBatch {
-            columns,
+            columns: data_columns,
             validity,
             selection: Bitmap::all_set(rows.len()),
         })
@@ -203,8 +208,59 @@ impl ColumnBatch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::schema::{ColId, Column};
+    use crate::schema::ColId;
     use proptest::prelude::*;
+
+    /// Built from column types, a batch may start with a nullable column (a grouped aggregate's
+    /// Null group) or leave out the key; every row is still validated.
+    #[test]
+    fn from_columns_takes_any_column_list_and_validates_every_row() {
+        let columns = [
+            Column::new("b", DataType::Str, true),
+            Column::new("n", DataType::Int, false),
+        ];
+        let rows = vec![
+            Row::new(vec![Value::Null, Value::Int(5)]),
+            Row::new(vec![Value::Str("x".into()), Value::Int(4)]),
+        ];
+        let batch = ColumnBatch::from_columns(&columns, &rows).unwrap();
+        assert_eq!(batch.len(), 2);
+        assert_eq!(batch.to_rows(), rows);
+        assert_eq!(ColumnBatch::from_columns(&columns, &[]).unwrap().len(), 0);
+
+        let bad = [
+            rows[0].clone(),
+            Row::new(vec![Value::Int(1), Value::Int(4)]),
+        ];
+        assert_eq!(
+            ColumnBatch::from_columns(&columns, &bad),
+            Err(BatchError {
+                row: 1,
+                error: RowError::Mismatch {
+                    column: ColId(0),
+                    expected: DataType::Str,
+                    nullable: true,
+                    actual: Some(DataType::Int)
+                },
+            })
+        );
+        let short = [Row::new(vec![Value::Null])];
+        assert_eq!(
+            ColumnBatch::from_columns(&columns, &short),
+            Err(BatchError {
+                row: 0,
+                error: RowError::Arity {
+                    expected: 2,
+                    actual: 1
+                }
+            })
+        );
+        let null_key = [Row::new(vec![Value::Null, Value::Null])];
+        assert!(
+            ColumnBatch::from_columns(&columns, &null_key).is_err(),
+            "n is not nullable"
+        );
+    }
 
     const DIM: usize = 128;
 

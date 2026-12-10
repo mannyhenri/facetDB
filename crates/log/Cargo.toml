@@ -5,3 +5,16 @@ edition.workspace = true
 
 [dependencies]
 facet-core.workspace = true
+libc.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "append_throughput"
+harness = false
+
+[[example]]
+name = "group_commit_throughput"
+test = true

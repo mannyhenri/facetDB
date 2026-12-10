@@ -19,7 +19,7 @@
 use std::cmp::Ordering;
 use std::fmt;
 
-use crate::{Lsn, Row, Schema, Value, BATCH_ROWS};
+use crate::{cmp_values, Lsn, Row, Schema, Value, BATCH_ROWS};
 
 /// One step of an acknowledgement trace, in the order it happened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -332,35 +332,6 @@ fn rows_equal(a: &Row, b: &Row) -> bool {
     a.0.len() == b.0.len() && a.0.iter().zip(&b.0).all(|(x, y)| cmp_values(x, y).is_eq())
 }
 
-/// A total order on values: by kind, then by value, floats by `total_cmp`.
-fn cmp_values(a: &Value, b: &Value) -> Ordering {
-    match (a, b) {
-        (Value::Int(x), Value::Int(y)) => x.cmp(y),
-        (Value::Float(x), Value::Float(y)) => x.total_cmp(y),
-        (Value::Str(x), Value::Str(y)) => x.cmp(y),
-        (Value::Bytes(x), Value::Bytes(y)) => x.cmp(y),
-        (Value::Vector(x), Value::Vector(y)) => x
-            .iter()
-            .zip(y)
-            .map(|(p, q)| p.total_cmp(q))
-            .find(|o| o.is_ne())
-            .unwrap_or_else(|| x.len().cmp(&y.len())),
-        (Value::Null, Value::Null) => Ordering::Equal,
-        _ => kind_rank(a).cmp(&kind_rank(b)),
-    }
-}
-
-fn kind_rank(v: &Value) -> u8 {
-    match v {
-        Value::Int(_) => 0,
-        Value::Float(_) => 1,
-        Value::Str(_) => 2,
-        Value::Bytes(_) => 3,
-        Value::Vector(_) => 4,
-        Value::Null => 5,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,35 +554,6 @@ mod tests {
                 different: vec![],
             })
         );
-    }
-
-    #[test]
-    fn cmp_values_orders_kinds_and_is_bitwise_for_floats() {
-        assert!(cmp_values(&Value::Float(f64::NAN), &Value::Float(f64::NAN)).is_eq());
-        assert!(cmp_values(&Value::Float(0.0), &Value::Float(-0.0)).is_ne());
-        assert!(cmp_values(&Value::Vector(vec![1.0]), &Value::Vector(vec![1.0, 0.0])).is_lt());
-        assert!(cmp_values(&Value::Int(9), &Value::Str("0".into())).is_lt());
-        assert!(cmp_values(&Value::Bytes(vec![1]), &Value::Bytes(vec![2])).is_lt());
-        assert!(cmp_values(&Value::Null, &Value::Null).is_eq());
-    }
-
-    #[test]
-    fn cmp_values_orders_every_pair_of_kinds_by_rank() {
-        // One sample per kind, in rank order; kind_rank's exhaustive match breaks the build
-        // when a Value variant is added.
-        let kinds = [
-            Value::Int(i64::MAX),
-            Value::Float(f64::MIN),
-            Value::Str(String::new()),
-            Value::Bytes(vec![]),
-            Value::Vector(vec![]),
-            Value::Null,
-        ];
-        for (i, x) in kinds.iter().enumerate() {
-            for (j, y) in kinds.iter().enumerate() {
-                assert_eq!(cmp_values(x, y), i.cmp(&j), "{x:?} vs {y:?}");
-            }
-        }
     }
 
     // --- segments ---

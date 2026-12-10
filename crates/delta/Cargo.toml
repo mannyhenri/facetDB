@@ -8,4 +8,9 @@ facet-core.workspace = true
 facet-log.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 proptest.workspace = true
+
+[[bench]]
+name = "point_read"
+harness = false

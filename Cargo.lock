@@ -305,6 +305,7 @@ dependencies = [
 name = "facet-delta"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "facet-core",
  "facet-log",
  "proptest",
@@ -319,6 +320,7 @@ dependencies = [
  "facet-layouts",
  "facet-log",
  "facet-planner",
+ "proptest",
 ]
 
 [[package]]
@@ -327,13 +329,17 @@ version = "0.1.0"
 dependencies = [
  "facet-core",
  "facet-delta",
+ "proptest",
 ]
 
 [[package]]
 name = "facet-log"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "facet-core",
+ "libc",
+ "proptest",
 ]
 
 [[package]]
